@@ -9,6 +9,10 @@ on:
       - sharedUi/src/iosMain/**/IosTableOverlayRenderer.kt
       - sharedUi/src/iosMain/**/IosCaptureResultRenderer.kt
       - sharedUi/build.gradle.kts
+      - 'shared/src/commonMain/**/feature/table/render/**'
+      - 'app/src/main/java/**/watermark/**'
+      - 'app/src/main/java/**/feature/table/render/**'
+      - 'app/src/main/java/**/camera/preview/WatermarkPreviewOverlay.kt'
   workflow_dispatch:
 
 permissions:
@@ -20,10 +24,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with:
-          ref: 4e4fecb7101d87f607dfab2591e900be277b6527
-          path: android-reference
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -39,18 +39,20 @@ jobs:
           "$sdk_manager" 'platforms;android-36' 'build-tools;35.0.0'
       - name: Render with Android native graphics
         shell: bash
-        working-directory: android-reference
         run: |
+          git rev-parse HEAD | tee android-source-sha.txt
           bash ./gradlew --no-configuration-cache --console=plain \
-            -I ../qa/render-parity/android.init.gradle \
+            -I qa/render-parity/android.init.gradle \
             -PdzlogRenderParityRoot="$GITHUB_WORKSPACE/qa/render-parity" \
             :app:testDebugUnitTest --tests '*AndroidRenderParityTest' --rerun \
-            2>&1 | tee ../android-render.log
+            2>&1 | tee android-render.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: android-render
-          path: android-render.log
+          path: |
+            android-render.log
+            android-source-sha.txt
 
   ios:
     runs-on: macos-15
@@ -67,6 +69,7 @@ jobs:
       - name: Render with UIKit and Skia
         shell: bash
         run: |
+          git rev-parse HEAD | tee ios-source-sha.txt
           bash ./gradlew --console=plain -PdzlogSharedOnly=true -PdzlogUiPoc=true \
             -PdzlogRenderParity=true :sharedUi:iosSimulatorArm64Test \
             --tests '*IosRenderParityTest' --rerun 2>&1 | tee ios-render.log
@@ -74,7 +77,9 @@ jobs:
         if: always()
         with:
           name: ios-render
-          path: ios-render.log
+          path: |
+            ios-render.log
+            ios-source-sha.txt
 
   compare:
     needs: [android, ios]
@@ -91,9 +96,16 @@ jobs:
           path: render-logs
       - name: Compare matching JPEGs
         run: |
+          git rev-parse HEAD > comparison-source-sha.txt
+          cmp comparison-source-sha.txt render-logs/android-render/android-source-sha.txt
+          cmp comparison-source-sha.txt render-logs/ios-render/ios-source-sha.txt
           python -m pip install 'Pillow==11.3.0'
+          mkdir -p render-comparison
+          cp comparison-source-sha.txt render-comparison/
+          comparison_status=0
           python qa/render-parity/compare.py render-logs/android-render/android-render.log \
-            render-logs/ios-render/ios-render.log render-comparison
+            render-logs/ios-render/ios-render.log render-comparison || comparison_status="$?"
+          if [ ! -f render-comparison/summary.txt ]; then exit 1; fi
           {
             echo '### Saved image comparison'
             echo 'These measurements are diagnostic. Review comparison.png for text and grid placement.'
@@ -102,7 +114,9 @@ jobs:
             sed -n '1,20p' render-comparison/summary.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          exit "$comparison_status"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: dzlog-saved-image-comparison
           path: render-comparison/

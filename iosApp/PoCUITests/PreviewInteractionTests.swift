@@ -1927,9 +1927,21 @@ final class PreviewInteractionTests: XCTestCase {
         app.launchArguments = ["--navigation-flow", "--reset-navigation-fixture"]
         app.launch()
         tapButton("설정")
-        XCTAssertTrue(text("버전 1.0.0 (3)").waitForExistence(timeout: 10))
-        tapScrollablePanelText("사용법 및 도움말")
-        XCTAssertTrue(text("DZlog의 주요 기능을 순서대로 살펴볼 수 있어요.").waitForExistence(timeout: 10))
+        let version = text("버전 1.0.0 (3)")
+        // The footer can be registered in Compose accessibility before it is visible.
+        let footerVisible = {
+            version.exists && !version.frame.isEmpty && self.app.frame.contains(version.frame)
+        }
+        for _ in 0..<4 {
+            if footerVisible() { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(footerVisible(), "The exact settings version footer must be visible")
+        // The Help row is above the footer; return before opening it.
+        app.swipeDown()
+        let intro = text("DZlog의 주요 기능을 순서대로 살펴볼 수 있어요.")
+        tapScrollablePanelText("사용법 및 도움말", destination: intro)
+        XCTAssertTrue(intro.exists)
         tapPanelText("카메라 촬영")
         XCTAssertTrue(text("촬영 화면 구성").waitForExistence(timeout: 10))
         XCTAssertTrue(text("단계 1/4").exists)

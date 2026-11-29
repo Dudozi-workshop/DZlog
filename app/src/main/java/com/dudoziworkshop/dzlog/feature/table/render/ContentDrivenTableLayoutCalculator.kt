@@ -2,6 +2,7 @@ package com.dudoziworkshop.dzlog.feature.table.render
 
 import android.graphics.RectF
 import android.text.TextPaint
+import android.graphics.Typeface
 import com.dudoziworkshop.dzlog.domain.model.TableCellState
 import com.dudoziworkshop.dzlog.domain.watermark.WatermarkBuilder
 import com.dudoziworkshop.dzlog.watermark.computeWatermarkBoundsRect
@@ -98,6 +99,7 @@ fun buildContentDrivenRenderedSceneFromPlacement(
     rowWeights: List<Float>? = null,
     colWeights: List<Float>? = null,
     allowUpscaleToFit: Boolean = false,
+    growToPreserveText: Boolean = false,
 ): ContentDrivenRenderedScene {
     val rootCells = buildRenderRootCells(templateCells)
     val viewportTableRect = computeRenderedTableGeometry(
@@ -108,7 +110,7 @@ fun buildContentDrivenRenderedSceneFromPlacement(
         rowWeights = null,
         colWeights = null,
     ).tableRect
-    val resolvedLayout = computeResolvedRenderLayout(
+    val baseLayout = computeResolvedRenderLayout(
         cells = cells,
         rows = rows,
         cols = cols,
@@ -121,6 +123,16 @@ fun buildContentDrivenRenderedSceneFromPlacement(
         maxHeightPx = viewportTableRect.height(),
         allowUpscaleToFit = allowUpscaleToFit,
     )
+    val resolvedLayout = if (growToPreserveText) {
+        val paint = TextPaint().apply { typeface = Typeface.DEFAULT_BOLD }
+        val visible = rootCells.map { root ->
+            ContentDrivenLayoutCell(root.rowIndex, root.colIndex, root.rowSpan, root.colSpan,
+                cells.getOrNull(root.rowIndex * cols + root.colIndex)?.valueText.orEmpty(), false)
+        }
+        expandCameraOverlayForText(baseLayout, visible, viewportTableRect.width(), viewportTableRect.height(), valueScale,
+            measureWidth = { line, size -> paint.textSize = size; paint.measureText(line) },
+            measureLineHeight = { size -> paint.textSize = size; paint.fontMetrics.run { bottom - top } })
+    } else baseLayout
     val finalTableRect = RectF(
         viewportTableRect.centerX() - (resolvedLayout.scaledColWidthsPx.sum() / 2f),
         viewportTableRect.centerY() - (resolvedLayout.scaledRowHeightsPx.sum() / 2f),
@@ -172,6 +184,7 @@ fun buildCameraTableSceneFromPlacement(
         rowWeights = rowWeights,
         colWeights = colWeights,
         allowUpscaleToFit = true,
+        growToPreserveText = true,
     )
     val viewport = computeRenderedTableGeometry(
         bounds = bounds,

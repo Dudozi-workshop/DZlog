@@ -57,6 +57,14 @@ internal object RenderParityFixture {
             merged = true, rotation = 90,
             style = TableStyleState(bgStyle = 2, textColorMode = 1, manualTextColor = 0,
                 textAlign = 2, valueScale = 125)),
+        makeCase("text-fit-short", listOf("표 끝 A7", "", "12", "", "", ""),
+            merged = true, rotation = 90, style = TableStyleState(bgAlpha = 220)),
+        makeCase("text-fit-medium", listOf("블루베리 처리 기록 끝 A7", "", "12", "", "", ""),
+            merged = true, rotation = 90, style = TableStyleState(bgAlpha = 220)),
+        makeCase("text-fit-long", listOf("블루베리 처리 기록 ".repeat(5) + "끝 A7", "", "12", "", "", ""),
+            merged = true, rotation = 90, style = TableStyleState(bgAlpha = 220)),
+        makeCase("text-fit-explicit-break", listOf("블루베리 처리\n기록 끝 A7", "", "12", "", "", ""),
+            merged = true, rotation = 90, style = TableStyleState(bgAlpha = 220)),
     )
 
     private fun makeCase(

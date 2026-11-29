@@ -20,6 +20,7 @@ import com.dudoziworkshop.dzlog.feature.table.render.TableRenderPayload
 import com.dudoziworkshop.dzlog.feature.table.render.TableRenderStyle
 import com.dudoziworkshop.dzlog.feature.table.render.buildCameraPreviewPlacement
 import com.dudoziworkshop.dzlog.feature.table.render.buildCameraTableSceneFromPlacement
+import com.dudoziworkshop.dzlog.feature.table.render.buildRenderRootCells
 import com.dudoziworkshop.dzlog.feature.table.render.moveCameraTableSceneToVisibleBounds
 import com.dudoziworkshop.dzlog.feature.table.render.computeRatioOnlyTableShape
 import com.dudoziworkshop.dzlog.ui.theme.DDZColor
@@ -158,6 +159,8 @@ internal fun WatermarkPreviewOverlay(
                     drawGrid = request.watermark.gridEnabled,
                 ),
                 rotationCwDeg = request.watermark.rotationCwDeg,
+                preserveCameraCellText = true,
+                cameraRootCells = buildRenderRootCells(request.tableTemplate.cells),
             )
             if (isArmed) {
                 drawRect(

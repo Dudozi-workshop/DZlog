@@ -48,7 +48,7 @@ fun measureContentDrivenLayout(
 
     cells.forEach { entry ->
         if (entry.isCovered) return@forEach
-        val lines = entry.displayText.ifEmpty { " " }.split('\n')
+        val lines = overlayExplicitLines(entry.displayText.ifEmpty { " " })
         val longestLineWidth = lines.maxOf(measureLine)
         val perColWidth = (longestLineWidth + horizontalPadding) / entry.colSpan.coerceAtLeast(1)
         for (col in entry.colIndex until (entry.colIndex + entry.colSpan).coerceAtMost(cols)) {

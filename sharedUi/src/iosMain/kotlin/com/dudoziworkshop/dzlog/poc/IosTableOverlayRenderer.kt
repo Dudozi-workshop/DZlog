@@ -8,6 +8,11 @@ import com.dudoziworkshop.dzlog.domain.preview.FinalCapturePreview
 import com.dudoziworkshop.dzlog.feature.table.render.ContentDrivenLayoutCell
 import com.dudoziworkshop.dzlog.feature.table.render.contentMeasureTextSize
 import com.dudoziworkshop.dzlog.feature.table.render.fitContentDrivenLayout
+import com.dudoziworkshop.dzlog.feature.table.render.fitOverlayText
+import com.dudoziworkshop.dzlog.feature.table.render.expandCameraOverlayForText
+import com.dudoziworkshop.dzlog.feature.table.render.overlayCellHorizontalInset
+import com.dudoziworkshop.dzlog.feature.table.render.overlayCellVerticalInset
+import com.dudoziworkshop.dzlog.feature.table.render.overlayPreferredFontPx
 import com.dudoziworkshop.dzlog.feature.table.render.measureContentDrivenLayout
 import kotlinx.cinterop.readBytes
 import kotlinx.cinterop.useContents
@@ -80,7 +85,13 @@ internal object IosTableOverlayRenderer {
             val intrinsic = measureContentDrivenLayout(cells, rows, cols, widthRatio, (font.ascender - font.descender).toFloat()) { line ->
                 NSAttributedString.create(string = line, attributes = attributes).size().useContents { width.toFloat() }
             }
-            fitContentDrivenLayout(intrinsic, rowWeights, colWeights, maxW, maxH, allowUpscaleToFit = true)
+            val initial = fitContentDrivenLayout(intrinsic, rowWeights, colWeights, maxW, maxH, allowUpscaleToFit = true)
+            fun measureBold(text: String, size: Float) =
+                NSAttributedString.create(string = text,
+                    attributes = mapOf<Any?, Any>(NSFontAttributeName to UIFont.boldSystemFontOfSize(size.toDouble()))).size()
+            expandCameraOverlayForText(initial, cells, maxW, maxH, style.valueScale,
+                measureWidth = { text, size -> measureBold(text, size).useContents { width.toFloat() } },
+                measureLineHeight = { size -> measureBold("Ag한", size).useContents { height.toFloat() } })
         }
         val xEdges = edges(cols, layout?.finalColWeights ?: colWeights)
         val yEdges = edges(rows, layout?.finalRowWeights ?: rowWeights)
@@ -149,35 +160,49 @@ internal object IosTableOverlayRenderer {
                 }
             }
             val white = if (style.textColorMode == 1) style.manualTextColor == 0 else style.bgStyle == 0
-            val base = (minOf(tableW / cols, tableH / rows) * 0.36f).coerceAtLeast(1f)
-            val size = (base * style.valueScale / 100f).coerceAtLeast(1f).toDouble()
+            val size = overlayPreferredFontPx(tableW, tableH, rows, cols, style.valueScale)
             val ink = if (white) UIColor.whiteColor else UIColor.blackColor
-            val attributes = mapOf<Any?, Any>(
-                NSFontAttributeName to UIFont.boldSystemFontOfSize(size),
+            fun textAttributes(fontSize: Double) = mapOf<Any?, Any>(
+                NSFontAttributeName to UIFont.boldSystemFontOfSize(fontSize),
                 NSForegroundColorAttributeName to ink,
                 NSStrokeColorAttributeName to ink,
                 // Fill and lightly stroke the native glyph. Percent of point size;
                 // keep the existing font advances, alignment and cell boundaries.
                 NSStrokeWidthAttributeName to NSNumber.numberWithDouble(-1.75),
             )
-            val padding = (tableH * 0.08f).coerceIn(8f, 20f)
             for (cell in rects) {
                 val value = resolvedTexts[cell.row * cols + cell.col]
                 if (value.isEmpty()) continue
-                val label = NSAttributedString.create(string = value, attributes = attributes)
-                val (width, height) = label.size().useContents { width to height }
                 val left = x(cell.col)
                 val right = x(cell.col + cell.cols)
                 val top = y(cell.row)
                 val bottom = y(cell.row + cell.rows)
-                val leftText = when (style.textAlign) {
-                    1 -> (left + right - width) / 2
-                    2 -> right - width - padding
-                    else -> left + padding
-                }
+                val insetX = overlayCellHorizontalInset((right - left).toFloat(), tableH).toDouble()
+                val insetY = overlayCellVerticalInset((bottom - top).toFloat()).toDouble()
+                fun label(text: String, fontSize: Double) =
+                    NSAttributedString.create(string = text, attributes = textAttributes(fontSize))
+                fun lineHeight(fontSize: Double) = label("Ag한", fontSize).size().useContents { height }
+                val fit = fitOverlayText(
+                    value, size, (right - left - 2 * insetX).toFloat(),
+                    (bottom - top - 2 * insetY).toFloat(),
+                    measureWidth = { line, fontSize -> label(line, fontSize.toDouble()).size().useContents { width.toFloat() } },
+                    measureLineHeight = { fontSize -> lineHeight(fontSize.toDouble()).toFloat() },
+                )
+                val fontSize = fit.fontSizePx.toDouble()
+                val step = lineHeight(fontSize)
+                val firstTop = (top + bottom - step * fit.lines.size) / 2
                 CGContextSaveGState(context)
                 CGContextClipToRect(context, CGRectMake(left, top, right - left, bottom - top))
-                label.drawAtPoint(CGPointMake(leftText, (top + bottom - height) / 2))
+                for ((index, line) in fit.lines.withIndex()) {
+                    val label = label(line, fontSize)
+                    val width = label.size().useContents { width }
+                    val leftText = when (style.textAlign) {
+                        1 -> (left + right - width) / 2
+                        2 -> right - width - insetX
+                        else -> left + insetX
+                    }
+                    label.drawAtPoint(CGPointMake(leftText, firstTop + index * step))
+                }
                 CGContextRestoreGState(context)
             }
             val data = checkNotNull(UIImagePNGRepresentation(checkNotNull(UIGraphicsGetImageFromCurrentImageContext())))

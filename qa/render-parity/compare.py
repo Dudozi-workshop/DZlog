@@ -9,7 +9,8 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageStat
 
-CASES = ("plain-text", "merged-grid", "merged-rotated-text")
+CASES = ("plain-text", "merged-grid", "merged-rotated-text",
+         "text-fit-short", "text-fit-medium", "text-fit-long", "text-fit-explicit-break")
 SIZE = (240, 320)
 RECORD = re.compile(r"DZLOG_RENDER_PARITY ([a-z-]+) (\d+)/(\d+) ([A-Za-z0-9+/]+={0,2})")
 
@@ -95,6 +96,7 @@ def compare(android_log, ios_log, output):
     board = Image.new("RGB", (3 * (width + gap) + gap, len(CASES) * (height + header + gap) + gap),
                       "#edf0f3")
     labels = ImageDraw.Draw(board)
+    failures = []
     summary = [f"Source SHA-256: {hashlib.sha256(android['source']).hexdigest()}"]
     for index, name in enumerate(CASES):
         left, right = decode(android[name], f"Android {name}"), decode(ios[name], f"iOS {name}")
@@ -113,13 +115,21 @@ def compare(android_log, ios_log, output):
             board.paste(image, (x, y + header))
         mean = sum(ImageStat.Stat(diff).mean) / 3
         summary.append(f"{name}: mean absolute RGB difference {mean:.3f} / 255")
-        offsets = validate_table_placement(name, source, left, right)
-        summary.append(f"  iOS table edge offsets (left, top, right, bottom): {offsets} px")
+        try:
+            offsets = validate_table_placement(name, source, left, right)
+            summary.append(f"  iOS table edge offsets (left, top, right, bottom): {offsets} px")
+        except ValueError as exc:
+            failures.append(str(exc))
+            summary.append(f"  FAIL: {exc}")
         if name == "merged-grid":
             for platform, result in (("Android", left), ("iOS", right)):
-                upper, lower = validate_merged_grid(platform, result)
-                summary.append(f"  {platform} internal line contrast (left, right): "
-                               f"upper {upper}, lower {lower}")
+                try:
+                    upper, lower = validate_merged_grid(platform, result)
+                    summary.append(f"  {platform} internal line contrast (left, right): "
+                                   f"upper {upper}, lower {lower}")
+                except ValueError as exc:
+                    failures.append(str(exc))
+                    summary.append(f"  FAIL: {exc}")
 
     output.mkdir(parents=True, exist_ok=True)
     for platform, records in (("android", android), ("ios", ios)):
@@ -129,6 +139,8 @@ def compare(android_log, ios_log, output):
     board.save(output / "comparison.png")
     (output / "summary.txt").write_text("\n".join(summary) + "\n", encoding="utf-8")
     print("\n".join(summary))
+    if failures:
+        raise ValueError("; ".join(failures))
 
 
 def main():
