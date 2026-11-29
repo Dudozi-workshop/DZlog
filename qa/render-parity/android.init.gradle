@@ -1,0 +1,16 @@
+def parityRoot = gradle.startParameter.projectProperties['dzlogRenderParityRoot']
+if (!parityRoot) {
+    throw new GradleException('Pass -PdzlogRenderParityRoot pointing to qa/render-parity.')
+}
+def paritySources = new File(parityRoot).canonicalFile
+beforeProject { project ->
+    if (project.path == ':app') {
+        project.pluginManager.withPlugin('com.android.application') {
+            project.extensions.getByName('android').sourceSets.getByName('test').java.srcDirs(
+                new File(paritySources, 'fixture'), new File(paritySources, 'android'))
+            project.tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+                testLogging.showStandardStreams = true
+            }
+        }
+    }
+}

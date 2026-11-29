@@ -1,0 +1,102 @@
+name: DZlog Saved Image Parity
+
+on:
+  push:
+    branches: [feat/ios-m3a-capture-media-contract-20261021]
+    paths:
+      - .github/workflows/dzlog-render-parity.yml
+      - qa/render-parity/**
+      - sharedUi/src/iosMain/**/IosTableOverlayRenderer.kt
+      - sharedUi/src/iosMain/**/IosCaptureResultRenderer.kt
+      - sharedUi/build.gradle.kts
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 4e4fecb7101d87f607dfab2591e900be277b6527
+          path: android-reference
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Render with Android native graphics
+        shell: bash
+        working-directory: android-reference
+        run: |
+          sdkmanager 'platforms;android-36'
+          bash ./gradlew --no-configuration-cache --console=plain \
+            -I ../qa/render-parity/android.init.gradle \
+            -PdzlogRenderParityRoot="$GITHUB_WORKSPACE/qa/render-parity" \
+            :app:testDebugUnitTest --tests '*AndroidRenderParityTest' --rerun \
+            2>&1 | tee ../android-render.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-render
+          path: android-render.log
+
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Render with UIKit and Skia
+        shell: bash
+        run: |
+          bash ./gradlew --console=plain -PdzlogSharedOnly=true -PdzlogUiPoc=true \
+            -PdzlogRenderParity=true :sharedUi:iosSimulatorArm64Test \
+            --tests '*IosRenderParityTest' --rerun 2>&1 | tee ios-render.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-render
+          path: ios-render.log
+
+  compare:
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-render'
+          path: render-logs
+      - name: Compare matching JPEGs
+        run: |
+          python -m pip install 'Pillow==11.3.0'
+          python qa/render-parity/compare.py render-logs/android-render/android-render.log \
+            render-logs/ios-render/ios-render.log render-comparison
+          {
+            echo '### Saved image comparison'
+            echo 'These measurements are diagnostic. Review comparison.png for text and grid placement.'
+            echo
+            echo '```'
+            sed -n '1,20p' render-comparison/summary.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dzlog-saved-image-comparison
+          path: render-comparison/
+          if-no-files-found: error

@@ -1,5 +1,6 @@
 import com.android.build.gradle.LibraryExtension
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest
 
 plugins {
     id("org.jetbrains.kotlin.multiplatform")
@@ -9,6 +10,7 @@ plugins {
 }
 
 val nativeOnly = providers.gradleProperty("dzlogSharedOnly").map(String::toBoolean).getOrElse(false)
+val renderParity = providers.gradleProperty("dzlogRenderParity").map(String::toBoolean).getOrElse(false)
 if (!nativeOnly) pluginManager.apply("com.android.library")
 
 kotlin {
@@ -38,7 +40,16 @@ kotlin {
             // Keep the plugin/common declarations and Android dependency baseline unchanged.
             implementation("org.jetbrains.compose.ui:ui:1.7.1")
         }
+        if (renderParity) iosTest {
+            kotlin.srcDir(rootProject.file("qa/render-parity/fixture"))
+            kotlin.srcDir(rootProject.file("qa/render-parity/ios"))
+            dependencies { implementation(kotlin("test")) }
+        }
     }
+}
+
+if (renderParity) tasks.withType<KotlinNativeSimulatorTest>().configureEach {
+    testLogging.showStandardStreams = true
 }
 
 if (!nativeOnly) extensions.configure<LibraryExtension> {
