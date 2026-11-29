@@ -206,7 +206,7 @@ internal object GalleryPhotoRenamePolicy {
     ): GalleryPhotoRenameRow {
         val old = group.oldName
         val original = GalleryPhotoName.parse(old)
-        val proposed = runCatching { original.apply(rule) }
+        val proposed = runCatching { original.apply(rule, group.id) }
         val issue = group.pairingIssue ?: proposed.exceptionOrNull()?.message
         if (issue != null) return GalleryPhotoRenameRow(group, old, status = GalleryRenameStatus.Check, issue = issue)
         val target = proposed.getOrThrow()

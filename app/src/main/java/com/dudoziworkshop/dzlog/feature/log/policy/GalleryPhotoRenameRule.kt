@@ -12,7 +12,21 @@ internal sealed interface GalleryPhotoRenameRule {
     data class Literal(val find: String, override val replacement: String) : GalleryPhotoRenameRule
     data class Merge(val phrases: Set<String>, override val replacement: String) : GalleryPhotoRenameRule
 
+    data class Slots(val edits: List<GallerySlotEdit>) : GalleryPhotoRenameRule {
+        override val replacement get() = ""
+    }
+
     fun validate() {
+        if (this is Slots) {
+            require(edits.isNotEmpty()) { "바꿀 칸을 선택해 주세요." }
+            edits.filter { it.action != SlotAction.Remove }.forEach {
+                require(it.value.isNotBlank() && it.value == it.value.trim() &&
+                    FILE_NAME_DELIMITER !in it.value && it.value.none(::invalidFileCharacter)) {
+                    "새 문구와 파일명 구분자를 확인해 주세요."
+                }
+            }
+            return
+        }
         require(replacement.none(::invalidFileCharacter)) { "파일명에 사용할 수 없는 문자가 있습니다." }
         if (this is Literal) {
             require(find.isNotBlank()) { "찾을 문구를 입력해 주세요." }
@@ -37,12 +51,13 @@ internal data class GalleryPhotoName(
                 (duplicate.isEmpty() || counter.isNotEmpty())
         }
 
-    fun apply(rule: GalleryPhotoRenameRule): String {
+    fun apply(rule: GalleryPhotoRenameRule, photoId: Long? = null): String {
         if (rule is GalleryPhotoRenameRule.Literal) {
             return withPrefix(prefix.replace(rule.find, rule.replacement))
         }
         val parts = requireNotNull(components) { "파일명 구성의 구분을 확인해 주세요." }
         val changed = when (rule) {
+            is GalleryPhotoRenameRule.Slots -> editGallerySlots(parts, rule.edits, photoId).parts
             is GalleryPhotoRenameRule.Exact -> parts.map { if (it == rule.phrase) rule.replacement else it }
             is GalleryPhotoRenameRule.Position -> parts.mapIndexed { index, part ->
                 if (index == rule.index) rule.replacement else part

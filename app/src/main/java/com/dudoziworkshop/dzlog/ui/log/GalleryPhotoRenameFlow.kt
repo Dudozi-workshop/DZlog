@@ -1,6 +1,7 @@
 package com.dudoziworkshop.dzlog.ui.log
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,11 +55,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.dudoziworkshop.dzlog.data.mediastore.GalleryPhotoRenameSnapshot
+import com.dudoziworkshop.dzlog.domain.naming.splitFileName
 import com.dudoziworkshop.dzlog.domain.naming.NamingFormatDefaults.FILE_NAME_DELIMITER
 import com.dudoziworkshop.dzlog.feature.log.policy.GalleryPhotoName
+import com.dudoziworkshop.dzlog.feature.log.policy.GallerySlotEdit
+import com.dudoziworkshop.dzlog.feature.log.policy.SlotReview
+import com.dudoziworkshop.dzlog.feature.log.policy.editGallerySlots
 import com.dudoziworkshop.dzlog.feature.log.policy.GalleryPhotoRenamePlan
 import com.dudoziworkshop.dzlog.feature.log.policy.GalleryPhotoRenamePolicy
 import com.dudoziworkshop.dzlog.feature.log.policy.GalleryPhotoRenameResult
@@ -73,7 +76,7 @@ import com.dudoziworkshop.dzlog.ui.theme.LocalDDZColor
 import com.dudoziworkshop.dzlog.ui.theme.LocalDDZSpacing
 import com.dudoziworkshop.dzlog.ui.theme.LocalDDZTypography
 
-private enum class RenamePage { Input, Phrases, Advanced, Preview, Resolve }
+private enum class RenamePage { Editor, Files, Differences, Input, Phrases, Advanced, Preview, Resolve }
 private enum class RenameMode(val label: String) {
     Exact("같은 문구"), Position("같은 위치"), Literal("직접 입력"),
 }
@@ -97,7 +100,7 @@ internal fun GalleryPhotoRenameFlow(
     onDismiss: () -> Unit,
     onExecute: (GalleryPhotoRenamePlan) -> Unit,
 ) {
-    var page by rememberSaveable { mutableStateOf(RenamePage.Input) }
+    var page by rememberSaveable { mutableStateOf(RenamePage.Editor) }
     var mode by rememberSaveable { mutableStateOf(RenameMode.Exact) }
     var phrase by rememberSaveable { mutableStateOf("") }
     var position by rememberSaveable { mutableStateOf(-1) }
@@ -113,10 +116,31 @@ internal fun GalleryPhotoRenameFlow(
     var manualInputs by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var search by rememberSaveable { mutableStateOf("") }
 
-    val examples = remember(snapshot) { snapshot.groups.map { GalleryPhotoName.parse(it.oldName) } }
+    var edits by rememberSaveable { mutableStateOf(arrayListOf<GallerySlotEdit>()) }
+    var selectedFiles by rememberSaveable { mutableStateOf(snapshot.groups.map { it.id }.toLongArray()) }
+    var draftIds by rememberSaveable { mutableStateOf(longArrayOf()) }
+    var photoId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var editorPreview by rememberSaveable { mutableStateOf(false) }
+    var reviewRemoval by rememberSaveable { mutableStateOf(false) }
+    val groups = remember(snapshot, selectedFiles) { snapshot.groups.filter { it.id in selectedFiles } }
+    val slotRule = remember(edits) { GalleryPhotoRenameRule.Slots(edits).takeIf { edits.isNotEmpty() } }
+    var editorChoices by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    val activeChoices = if (editorPreview || page == RenamePage.Editor) editorChoices else savedChoices
+    val choices = remember(activeChoices) { decodeRenameChoices(activeChoices) }
+    val slotOutcomes = remember(groups, edits, choices) {
+        groups.filter { it.pairingIssue == null && choices[it.id] != GalleryRenameResolution.Exclude &&
+            choices[it.id] !is GalleryRenameResolution.Manual }.mapNotNull { group ->
+            val name = GalleryPhotoName.parse(group.oldName)
+            val parts = name.components ?: return@mapNotNull null
+            runCatching { group.id to editGallerySlots(parts, edits, group.id) }.getOrNull()
+        }.toMap()
+    }
+    val differences = slotOutcomes.values.flatMap { it.differences }
+    val reviewed = SlotReview(differences.filter { (it.target == null) == reviewRemoval }, edits)
+    val examples = remember(groups) { groups.map { GalleryPhotoName.parse(it.oldName) } }
     val representative = examples.indexOfFirst { it.components != null }.coerceAtLeast(0)
     val sample = examples[representative]
-    val sampleGroup = snapshot.groups[representative]
+    val sampleGroup = groups[representative]
     val phrases = remember(examples) {
         examples.flatMap { it.components.orEmpty().distinct() }.groupingBy { it }.eachCount()
             .entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
@@ -128,21 +152,21 @@ internal fun GalleryPhotoRenameFlow(
     }
     val mergeRule = GalleryPhotoRenameRule.Merge(advancedPhrases.toSet(), advancedReplacement)
     val rule = when (page) {
+        RenamePage.Editor, RenamePage.Files, RenamePage.Differences -> slotRule
         RenamePage.Advanced -> mergeRule
-        RenamePage.Preview, RenamePage.Resolve -> if (advancedPreview) mergeRule else basicRule
+        RenamePage.Preview, RenamePage.Resolve -> if (editorPreview) slotRule else if (advancedPreview) mergeRule else basicRule
         RenamePage.Input, RenamePage.Phrases -> basicRule
     }
-    val choices = remember(savedChoices) { decodeRenameChoices(savedChoices) }
     val draft = remember(draftChoices) { decodeRenameChoices(draftChoices) }
     val manualById = remember(manualInputs) { decodeRenameChoices(manualInputs) }
 
     fun planFor(rule: GalleryPhotoRenameRule?, resolutions: Map<Long, GalleryRenameResolution>) =
         rule?.let { runCatching {
-            GalleryPhotoRenamePolicy.plan(snapshot.groups, snapshot.photos, it, resolutions, snapshot.otherFiles)
+            GalleryPhotoRenamePolicy.plan(groups, snapshot.photos, it, resolutions, snapshot.otherFiles)
         } }
-    val planned = remember(snapshot, rule, choices) { planFor(rule, choices) }
+    val planned = remember(groups, rule, choices) { planFor(rule, choices) }
     val plan = planned?.getOrNull()
-    val draftPlan = if (page == RenamePage.Resolve) remember(snapshot, rule, draft) {
+    val draftPlan = if (page == RenamePage.Resolve) remember(groups, rule, draft) {
         planFor(rule, draft)?.getOrNull()
     } else null
     val validation = planned?.exceptionOrNull()?.message
@@ -155,14 +179,18 @@ internal fun GalleryPhotoRenameFlow(
             return
         }
         page = when (page) {
-            RenamePage.Input -> { onDismiss(); RenamePage.Input }
+            RenamePage.Editor -> { onDismiss(); RenamePage.Editor }
+            RenamePage.Files -> RenamePage.Editor
+            RenamePage.Input -> { editorPreview = true; RenamePage.Editor }
+            RenamePage.Differences -> RenamePage.Preview
             RenamePage.Phrases, RenamePage.Advanced -> RenamePage.Input
-            RenamePage.Preview -> if (advancedPreview) RenamePage.Advanced else RenamePage.Input
+            RenamePage.Preview -> if (editorPreview) RenamePage.Editor else if (advancedPreview) RenamePage.Advanced else RenamePage.Input
             RenamePage.Resolve -> RenamePage.Preview
         }
     }
 
     fun openPreview(advanced: Boolean) {
+        editorPreview = false
         advancedPreview = advanced
         savedChoices = arrayListOf()
         manualInputs = arrayListOf()
@@ -171,20 +199,37 @@ internal fun GalleryPhotoRenameFlow(
     }
 
     val title = if (result != null) "이름 변경 결과" else when (page) {
-        RenamePage.Input -> "사진 이름 일괄 변경"
+        RenamePage.Editor -> "파일명 변경 · ${groups.size}장"
+        RenamePage.Files -> "대상 사진"
+        RenamePage.Differences -> if (reviewRemoval) "빠질 문구가 다름" else "문구 다름"
+        RenamePage.Input -> "상세 변경"
         RenamePage.Phrases -> "전체 문구"
         RenamePage.Advanced -> "여러 문구 통합"
-        RenamePage.Preview -> "이름 변경 미리보기"
-        RenamePage.Resolve -> "중복 이름 해결"
+        RenamePage.Preview -> "변경 결과"
+        RenamePage.Resolve -> "파일명 중복"
     }
-    val input = page == RenamePage.Input && result == null
     PhotoRenamePanel(
         title = title,
-        compact = input,
         onBack = ::goBack,
         footer = {
             when {
                 result != null -> RenameActions(primary = "확인", onPrimary = onDismiss)
+                page == RenamePage.Editor -> RenameActions("취소", "결과 확인", ::goBack, canPreview) {
+                    editorPreview = true
+                    advancedPreview = false
+                    filter = PreviewFilter.All
+                    page = RenamePage.Preview
+                }
+                page == RenamePage.Files -> RenameActions("취소", "${draftIds.size}장 선택", ::goBack, draftIds.isNotEmpty()) {
+                    selectedFiles = draftIds
+                    page = RenamePage.Editor
+                }
+                page == RenamePage.Differences -> RenameActions("취소",
+                    if (draftIds.isEmpty()) "모두 유지" else "${draftIds.size}장 포함", ::goBack,
+                    enabled = draftIds.toSet() != reviewed.selectedIds) {
+                    edits = ArrayList(reviewed.apply(draftIds.toSet()))
+                    page = RenamePage.Preview
+                }
                 page == RenamePage.Input -> RenameActions("취소", "미리보기", ::goBack, canPreview) {
                     openPreview(advanced = false)
                 }
@@ -193,14 +238,14 @@ internal fun GalleryPhotoRenameFlow(
                 }
                 page == RenamePage.Phrases -> RenameActions(primary = "뒤로", onPrimary = ::goBack)
                 page == RenamePage.Preview -> RenameActions(
-                    "뒤로", if (busy) "처리 중" else "변경", ::goBack,
+                    "뒤로", if (busy) "처리 중" else "${plan?.ready?.size ?: 0}장 변경", ::goBack,
                     enabled = !busy && plan?.ready?.isNotEmpty() == true, backEnabled = !busy,
                 ) { plan?.let(onExecute) }
                 else -> RenameActions("취소", "적용", ::goBack, enabled = draftPlan?.rows?.none {
                     it.group.id in resolutionIds && it.status == GalleryRenameStatus.Conflict &&
                         it.resolution != null
                 } == true) {
-                    savedChoices = draftChoices
+                    if (editorPreview) editorChoices = draftChoices else savedChoices = draftChoices
                     page = RenamePage.Preview
                 }
             }
@@ -209,6 +254,15 @@ internal fun GalleryPhotoRenameFlow(
         val spacing = LocalDDZSpacing.current
         when {
             result != null -> RenameReport(result)
+            page == RenamePage.Editor -> GalleryRenameSlotEditor(groups, edits, photoId, { photoId = it },
+                { edits = ArrayList(it) }, {
+                    draftIds = selectedFiles.copyOf()
+                    page = RenamePage.Files
+                }, { editorPreview = false; page = RenamePage.Input }, validation)
+            page == RenamePage.Files -> RenameFileSelection(snapshot.groups, draftIds.toSet()) { draftIds = it.toLongArray() }
+            page == RenamePage.Differences -> RenameDifferenceSelection(reviewed.rows, groups, draftIds.toSet()) {
+                draftIds = it.toLongArray()
+            }
             page == RenamePage.Input -> Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(spacing.itemGap),
@@ -277,6 +331,14 @@ internal fun GalleryPhotoRenameFlow(
                             if (phrases.size > 4 || search.isNotBlank()) {
                                 RenameField(search, { search = it }, "문구 검색")
                             }
+                            if (advanced && visiblePhrases.isNotEmpty()) {
+                                val visible = visiblePhrases.map { it.key }.toSet()
+                                val picked = advancedPhrases.toSet()
+                                val all = visible.all { it in picked }
+                                TextButton(onClick = {
+                                    advancedPhrases = ArrayList(if (all) picked - visible else picked + visible)
+                                }) { Text((if (search.isBlank()) "" else "검색 결과 ") + if (all) "전체 해제" else "전체 선택") }
+                            }
                             if (advanced) RenameHint(
                                 if (advancedPhrases.size >= 2) "${advancedPhrases.size}개 선택"
                                 else "${advancedPhrases.size}개 선택 · 최소 2개",
@@ -309,6 +371,22 @@ internal fun GalleryPhotoRenameFlow(
                 item {
                     RenameHint(rule?.description().orEmpty())
                     RenameSummary(plan)
+                    if (editorPreview) {
+                        val missing = plan.rows.count { it.status == GalleryRenameStatus.Unchanged &&
+                            slotOutcomes[it.group.id]?.missingSlot == true }
+                        if (missing > 0) RenameHint("해당 칸 없음 · ${missing}장 유지")
+                        listOf(false, true).forEach { removal ->
+                            val rows = differences.filter { (it.target == null) == removal }
+                            if (rows.isNotEmpty()) TextButton(enabled = !busy, onClick = {
+                                reviewRemoval = removal
+                                draftIds = SlotReview(rows, edits).selectedIds.toLongArray()
+                                page = RenamePage.Differences
+                            }) {
+                                Text((if (removal) "빠질 문구가 다름" else "문구 다름") +
+                                    " · ${rows.distinctBy { it.photoId }.size}장")
+                            }
+                        }
+                    }
                     executionError?.let { RenameHint(it, error = true) }
                     RenameChoices {
                         PreviewFilter.entries.forEach { value ->
@@ -324,9 +402,9 @@ internal fun GalleryPhotoRenameFlow(
                             resolutionIds = members.filter { id ->
                                 plan.rows.any { it.group.id == id && (it.proposedName != it.group.oldName || it.resolution != null) }
                             }.toLongArray()
-                            draftChoices = savedChoices
+                            draftChoices = activeChoices
                             page = RenamePage.Resolve
-                        }) { Text("해결") }
+                        }) { Text(if (row.status == GalleryRenameStatus.Conflict) "파일명 중복 · 이름 조정" else "이름 조정") }
                     }
                     HorizontalDivider()
                 }
@@ -366,6 +444,9 @@ internal fun GalleryPhotoRenameFlow(
                         val excluded = choice == GalleryRenameResolution.Exclude ||
                             (choice == null && row.status == GalleryRenameStatus.Conflict)
                         RenameChip(excluded, "그대로 제외") { choose(GalleryRenameResolution.Exclude) }
+                        if (choice is GalleryRenameResolution.Manual) TextButton(onClick = {
+                            draftChoices = encodeRenameChoices(draft - id)
+                        }) { Text("공통 문구 다시 적용") }
                     }
                     if (choice is GalleryRenameResolution.Manual) {
                         RenameField(choice.prefix, { choose(GalleryRenameResolution.Manual(it)) }, "최종 이름")
@@ -463,17 +544,17 @@ private fun RenamePhraseRow(
 @Composable
 private fun PhotoRenamePanel(
     title: String,
-    compact: Boolean,
     onBack: () -> Unit,
     footer: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
     val spacing = LocalDDZSpacing.current
     val colors = LocalDDZColor.current
-    val panel: @Composable () -> Unit = {
+    BackHandler(onBack = onBack)
+    Box(Modifier.fillMaxSize().background(colors.Surface).semantics { paneTitle = title }.safeDrawingPadding().imePadding()) {
         Surface(
-            modifier = if (compact) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
-            shape = if (compact) MaterialTheme.shapes.large else MaterialTheme.shapes.extraSmall,
+            modifier = Modifier.fillMaxSize(),
+            shape = MaterialTheme.shapes.extraSmall,
             color = colors.Surface,
             contentColor = colors.TextPrimary,
         ) {
@@ -498,7 +579,7 @@ private fun PhotoRenamePanel(
                 val headerSpace = if (showHeader) header.height + gap else 0
                 val bodyHeight = (afterActions - headerSpace).coerceAtLeast(0)
                 val body = children[1].measure(loose.copy(
-                    minHeight = if (compact) 0 else bodyHeight,
+                    minHeight = bodyHeight,
                     maxHeight = bodyHeight,
                 ))
                 val height = (headerSpace + body.height + gap + actions.height)
@@ -511,25 +592,7 @@ private fun PhotoRenamePanel(
             }
         }
     }
-    if (compact) {
-        Dialog(
-            onDismissRequest = onBack,
-            properties = DialogProperties(decorFitsSystemWindows = false),
-        ) {
-            Box(Modifier.fillMaxWidth().safeDrawingPadding().imePadding(), contentAlignment = Alignment.Center) {
-                panel()
-            }
-        }
-    } else {
-        BackHandler(onBack = onBack)
-        // Keep full-screen pages in the activity window so system bars constrain the whole layout.
-        Surface(
-            modifier = Modifier.fillMaxSize().semantics { paneTitle = title },
-            color = colors.Surface,
-        ) {
-            Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) { panel() }
-        }
-    }
+
 }
 
 @Composable
@@ -597,7 +660,7 @@ private fun RenamePreviewRow(row: GalleryPhotoRenameRow, position: GalleryPhotoR
     val emphasis = LocalDDZColor.current.SelectionEmphasis
     Text(buildAnnotatedString {
         append("기존  ")
-        if (position == null || parts == null || position.index !in parts.indices) append(row.group.oldName)
+        if (position == null || parts == null || position.index !in parts.indices) append(splitFileName(row.group.oldName).first)
         else {
             parts.forEachIndexed { index, part ->
                 if (index > 0) append(FILE_NAME_DELIMITER)
@@ -605,11 +668,11 @@ private fun RenamePreviewRow(row: GalleryPhotoRenameRow, position: GalleryPhotoR
                     append(part)
                 } else append(part)
             }
-            append(before.protectedSuffix)
+            append(before.counter + before.duplicate)
         }
     })
     if (row.status != GalleryRenameStatus.Unchanged && row.finalName != row.group.oldName) {
-        Text("변경 후  ${row.finalName}")
+        Text("변경 후  ${splitFileName(row.finalName).first}")
     }
     if (row.group.photos.size > 1) RenameHint("원본 포함 ${row.group.photos.size}파일")
     when (row.resolution) {
@@ -651,6 +714,7 @@ private fun RenameReport(result: GalleryPhotoRenameResult) {
 }
 
 private fun GalleryPhotoRenameRule.description() = when (this) {
+    is GalleryPhotoRenameRule.Slots -> "파일명 칸 편집"
     is GalleryPhotoRenameRule.Exact -> "$phrase → $replacement"
     is GalleryPhotoRenameRule.Position -> "${index + 1}번째 자리 → $replacement"
     is GalleryPhotoRenameRule.Literal -> "$find → ${replacement.ifEmpty { "(삭제)" }}"

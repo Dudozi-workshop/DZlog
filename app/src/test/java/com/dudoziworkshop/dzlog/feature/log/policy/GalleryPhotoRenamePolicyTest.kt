@@ -23,6 +23,71 @@ class GalleryPhotoRenamePolicyTest {
         resolutions: Map<Long, GalleryRenameResolution> = emptyMap(),
     ) = GalleryPhotoRenamePolicy.plan(GalleryPhotoRenamePolicy.groups(selected, all), all, rule, resolutions)
 
+    @Test fun selecting_all_then_deselecting_one_is_staged_and_scoped_to_the_review() {
+        val changes = listOf(GallerySlotEdit(SlotAction.Replace, 1, "0주", "1주"),
+            GallerySlotEdit(SlotAction.Remove, 0, "조사", included = mapOf(11L to "기존")))
+        val rows = listOf(SlotDifference(0, 11, "2주", "1주"), SlotDifference(0, 12, "2주", "1주"),
+            SlotDifference(0, 13, "3주", "1주"))
+        val review = SlotReview(rows, changes)
+        val selectAll = rows.map { it.photoId }.toSet()
+        val applied = review.apply(selectAll - 12L)
+        assertTrue(changes[0].included.isEmpty())
+        assertEquals(mapOf(11L to "2주", 13L to "3주"), applied[0].included)
+        assertEquals(changes[1], applied[1])
+        val reopened = SlotReview(rows, applied)
+        assertEquals(setOf(11L, 13L), reopened.selectedIds)
+        assertEquals(changes, reopened.apply(emptySet()))
+    }
+
+    @Test fun reviewed_replacement_counts_photos_and_preserves_pairs_and_counters() {
+        val names = listOf("듀크_0주_005 (2).JPG", "0주_리버티_006.jpg", "듀크_2주_007.jpg",
+            "리버티_2주_008.jpg", "듀크_3주_009.jpg", "리버티_010.jpg")
+        val photos = names.mapIndexed { i, name -> photo(i.toLong(), name) }
+        val original = photo(100, names.first(), originalPath)
+        val all = photos + original
+        val edit = GallerySlotEdit(SlotAction.Replace, 1, "0주", "1주")
+        fun preview(ids: Map<Long, String>) = plan(photos,
+            GalleryPhotoRenameRule.Slots(listOf(edit.copy(included = ids))), all)
+        val candidates = photos.flatMap { item ->
+            editGallerySlots(GalleryPhotoName.parse(item.displayName).components!!, listOf(edit), item.id).differences
+        }.associate { it.photoId to it.actual }
+        assertEquals(mapOf(2L to "2주", 3L to "2주", 4L to "3주"), candidates)
+        assertEquals(2, preview(emptyMap()).ready.size)
+        val every = preview(candidates)
+        assertEquals(5, every.ready.size)
+        assertEquals(6, every.writablePhotos.size)
+        assertEquals("듀크_1주_005 (2).JPG", every.ready.first().finalName)
+        assertEquals(4, preview(candidates - 3L).ready.size)
+        assertEquals(2, preview(mapOf(4L to "stale")).ready.size)
+    }
+
+    @Test fun reviewed_removal_only_includes_existing_editable_slots_and_checks_collisions() {
+        val photos = listOf(photo(1, "저온_2차_잎눈_005.jpg"), photo(2, "저온_3차_꽃눈_006.jpg"),
+            photo(3, "저온_듀크_가지_007.jpg"), photo(4, "저온_008.jpg"))
+        val edit = GallerySlotEdit(SlotAction.Remove, 1, "2차",
+            included = mapOf(2L to "3차", 3L to "듀크", 4L to ""))
+        val rule = GalleryPhotoRenameRule.Slots(listOf(edit))
+        val all = photos + photo(5, "저온_가지_007.jpg")
+        val reviewed = plan(photos, rule, all)
+        assertEquals(listOf(1L, 2L), reviewed.ready.map { it.group.id })
+        assertEquals(GalleryRenameStatus.Conflict, reviewed.rows[2].status)
+        assertEquals(GalleryRenameStatus.Unchanged, reviewed.rows[3].status)
+        val resolved = plan(photos, rule, all, mapOf(3L to GalleryRenameResolution.Automatic))
+        assertEquals("저온_가지_007 (2).jpg", resolved.rows[2].finalName)
+    }
+
+    @Test fun editing_five_slots_to_three_and_undo_preserve_the_protected_suffix() {
+        val original = GalleryPhotoName.parse("저온_2차_0주_듀크_잎눈_005.JPG")
+        val changes = listOf(GallerySlotEdit(SlotAction.Remove, 0, "저온"),
+            GallerySlotEdit(SlotAction.Remove, 0, "2차"))
+        assertEquals("0주_듀크_잎눈_005.JPG", original.apply(GalleryPhotoRenameRule.Slots(changes), 1L))
+        assertEquals("2차_0주_듀크_잎눈_005.JPG", original.apply(GalleryPhotoRenameRule.Slots(changes.take(1)), 1L))
+        val insert = GallerySlotEdit(SlotAction.InsertAfter, 0, "저온", "처리")
+        assertTrue(runCatching { original.apply(GalleryPhotoRenameRule.Slots(listOf(insert))) }.isFailure)
+        assertEquals("저온_처리_005.jpg", GalleryPhotoName.parse("저온_005.jpg")
+            .apply(GalleryPhotoRenameRule.Slots(listOf(insert))))
+    }
+
     @Test fun exact_phrase_requires_a_full_component_and_uses_the_saved_order() {
         val rows = plan(
             listOf(photo(1, "꽃눈_Draper_001.jpg"), photo(2, "Draper_꽃눈_002.JPG"), photo(3, "Draper_꽃눈1_003.png")),
