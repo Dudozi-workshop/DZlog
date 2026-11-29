@@ -160,6 +160,7 @@ internal fun WatermarkPreviewOverlay(
                 ),
                 rotationCwDeg = request.watermark.rotationCwDeg,
                 preserveCameraCellText = true,
+                preferredCameraFontPx = rendered.resolvedLayout.cameraPreferredFontPx,
                 cameraRootCells = buildRenderRootCells(request.tableTemplate.cells),
             )
             if (isArmed) {

@@ -58,4 +58,17 @@ class OverlayTextFitTest {
         assertEquals(130f, grown.scaledColWidthsPx.sum())
         assertEquals(40f, grown.scaledRowHeightsPx.sum())
     }
+    @Test fun longCellDoesNotFlattenTableOrChangeTheRestingFont() {
+        val normal = fitContentDrivenLayout(ContentDrivenLayout(listOf(72f, 72f), listOf(48f, 48f), 144f, 96f),
+            null, null, 240f, 100f, true)
+        val long = fitContentDrivenLayout(ContentDrivenLayout(listOf(1000f, 72f), listOf(48f, 48f), 1072f, 96f),
+            null, null, 240f, 100f, true)
+        assertTrue(long.scaledRowHeightsPx.sum() < 30f)
+        val shortBase = preserveCameraOverlayBase(normal, null, null, 240f, 100f, 100)
+        val longBase = preserveCameraOverlayBase(long, null, null, 240f, 100f, 100)
+        assertEquals(shortBase.scaledRowHeightsPx.sum(), longBase.scaledRowHeightsPx.sum())
+        assertEquals(shortBase.cameraPreferredFontPx, longBase.cameraPreferredFontPx)
+        assertEquals(240f, longBase.scaledColWidthsPx.sum(), 0.001f)
+        assertTrue(longBase.scaledColWidthsPx.last() >= shortBase.scaledColWidthsPx.last())
+    }
 }

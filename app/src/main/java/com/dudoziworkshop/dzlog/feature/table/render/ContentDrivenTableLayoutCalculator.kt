@@ -129,7 +129,9 @@ fun buildContentDrivenRenderedSceneFromPlacement(
             ContentDrivenLayoutCell(root.rowIndex, root.colIndex, root.rowSpan, root.colSpan,
                 cells.getOrNull(root.rowIndex * cols + root.colIndex)?.valueText.orEmpty(), false)
         }
-        expandCameraOverlayForText(baseLayout, visible, viewportTableRect.width(), viewportTableRect.height(), valueScale,
+        val cameraBase = preserveCameraOverlayBase(baseLayout, rowWeights, colWeights,
+            viewportTableRect.width(), viewportTableRect.height(), valueScale)
+        expandCameraOverlayForText(cameraBase, visible, viewportTableRect.width(), viewportTableRect.height(), valueScale,
             measureWidth = { line, size -> paint.textSize = size; paint.measureText(line) },
             measureLineHeight = { size -> paint.textSize = size; paint.fontMetrics.run { bottom - top } })
     } else baseLayout

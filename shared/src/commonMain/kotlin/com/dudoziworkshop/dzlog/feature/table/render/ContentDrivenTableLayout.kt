@@ -26,6 +26,7 @@ data class ResolvedRenderLayout(
     val scaledRowHeightsPx: List<Float>,
     val finalRowWeights: List<Float>,
     val finalColWeights: List<Float>,
+    val cameraPreferredFontPx: Float? = null,
 )
 
 fun contentMeasureTextSize(valueScale: Int) = 28f * (valueScale.coerceIn(60, 160) / 100f)

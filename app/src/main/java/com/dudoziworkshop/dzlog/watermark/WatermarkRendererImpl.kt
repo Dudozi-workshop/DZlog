@@ -107,6 +107,7 @@ class WatermarkRendererImpl : WatermarkRenderer {
             drawGrid = drawGrid,
             rotationCwDeg = rotationCwDeg,
             preserveCameraCellText = true,
+            preferredCameraFontPx = rendered.resolvedLayout.cameraPreferredFontPx,
             cameraRootCells = buildRenderRootCells(templateCells),
         )
         return out

@@ -43,6 +43,49 @@ fun overlayCellHorizontalInset(cellWidth: Float, tableHeight: Float): Float =
 
 fun overlayCellVerticalInset(cellHeight: Float): Float = minOf(1f, cellHeight * 0.10f)
 
+/** Prevent one extremely long cell from flattening the whole camera table.
+ * Derive the resting size and base font only from structure and the viewport.
+ */
+fun preserveCameraOverlayBase(
+    layout: ResolvedRenderLayout,
+    rowWeights: List<Float>?,
+    colWeights: List<Float>?,
+    maxWidthPx: Float,
+    maxHeightPx: Float,
+    valueScale: Int,
+): ResolvedRenderLayout {
+    val rows = layout.finalRowWeights.size
+    val cols = layout.finalColWeights.size
+    if (rows == 0 || cols == 0) return layout
+    val base = fitContentDrivenLayout(
+        ContentDrivenLayout(List(cols) { 72f }, List(rows) { 48f }, cols * 72f, rows * 48f),
+        rowWeights, colWeights, maxWidthPx, maxHeightPx, allowUpscaleToFit = true,
+    )
+    val baseWidth = base.scaledColWidthsPx.sum()
+    val baseHeight = base.scaledRowHeightsPx.sum()
+    val width = maxOf(baseWidth, layout.scaledColWidthsPx.sum()).coerceAtMost(maxWidthPx)
+    val height = maxOf(baseHeight, layout.scaledRowHeightsPx.sum()).coerceAtMost(maxHeightPx)
+    fun preserveTracks(floors: List<Float>, requested: List<Float>, extent: Float): List<Float> {
+        val floorSum = floors.sum()
+        if (extent <= floorSum) return floors.map { it / floorSum * extent }
+        val extra = extent - floorSum
+        val demand = requested.mapIndexed { i, fraction -> (fraction * extent - floors[i]).coerceAtLeast(0f) }
+        val demandSum = demand.sum()
+        return floors.mapIndexed { i, floor ->
+            floor + extra * (if (demandSum > 0f) demand[i] / demandSum else floor / floorSum)
+        }
+    }
+    val widths = preserveTracks(base.scaledColWidthsPx, layout.finalColWeights, width)
+    val heights = preserveTracks(base.scaledRowHeightsPx, layout.finalRowWeights, height)
+    return layout.copy(
+        scaledColWidthsPx = widths,
+        scaledRowHeightsPx = heights,
+        finalColWeights = toRelativeWeights(widths),
+        finalRowWeights = toRelativeWeights(heights),
+        cameraPreferredFontPx = overlayPreferredFontPx(baseWidth, baseHeight, rows, cols, valueScale),
+    )
+}
+
 /** Grow the current layout before the painter is allowed to shrink any text. */
 fun expandCameraOverlayForText(
     layout: ResolvedRenderLayout,
@@ -58,7 +101,7 @@ fun expandCameraOverlayForText(
     val rows = layout.finalRowWeights.size
     val cols = layout.finalColWeights.size
     if (rows == 0 || cols == 0) return layout
-    val maximumSize = overlayPreferredFontPx(maxWidthPx, maxHeightPx, rows, cols, valueScale)
+    val maximumSize = layout.cameraPreferredFontPx ?: overlayPreferredFontPx(maxWidthPx, maxHeightPx, rows, cols, valueScale)
     var width = currentWidth
     var height = currentHeight
     val maxPadding = (maxHeightPx * 0.08f).coerceIn(8f, 20f)
@@ -67,7 +110,7 @@ fun expandCameraOverlayForText(
     // Recheck both axes. Each requested extent is bounded and uses maximumSize,
     // so no cell can ask to grow the same axis repeatedly at different sizes.
     for (pass in 0 until 3) {
-        val currentSize = overlayPreferredFontPx(width, height, rows, cols, valueScale)
+        val currentSize = layout.cameraPreferredFontPx ?: overlayPreferredFontPx(width, height, rows, cols, valueScale)
         var nextWidth = width
         var nextHeight = height
         for (cell in activeCells) {

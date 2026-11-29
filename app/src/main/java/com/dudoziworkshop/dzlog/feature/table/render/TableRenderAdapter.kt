@@ -129,6 +129,7 @@ object TableRenderAdapter {
         style: TableRenderStyle,
         rotationCwDeg: Int = 0,
         preserveCameraCellText: Boolean = false,
+        preferredCameraFontPx: Float? = null,
         cameraRootCells: List<RenderRootCell> = emptyList(),
     ) {
         drawWatermarkTableOnCanvasWithResolvedGeometry(
@@ -148,6 +149,7 @@ object TableRenderAdapter {
             drawGrid = style.drawGrid,
             rotationCwDeg = rotationCwDeg,
             preserveCameraCellText = preserveCameraCellText,
+            preferredCameraFontPx = preferredCameraFontPx,
             cameraRootCells = cameraRootCells,
             placeholderCellIndexes = payload.placeholderCellIndexes,
             placeholderTextColorArgb = style.placeholderTextColorArgb,

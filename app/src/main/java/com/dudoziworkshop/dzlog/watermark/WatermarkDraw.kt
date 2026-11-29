@@ -699,6 +699,7 @@ fun drawWatermarkTableOnCanvasWithResolvedGeometry(
     placeholderCellIndexes: Set<Int> = emptySet(),
     placeholderTextColorArgb: Int? = null,
     preserveCameraCellText: Boolean = false,
+    preferredCameraFontPx: Float? = null,
     cameraRootCells: List<RenderRootCell> = emptyList(),
 ) {
     val safeRows = rows.coerceAtLeast(1)
@@ -781,7 +782,7 @@ fun drawWatermarkTableOnCanvasWithResolvedGeometry(
                     top + rowEdges[(r + span.rowSpan).coerceAtMost(safeRows)])
             if (preserveCameraCellText && idx !in placeholderCellIndexes) {
                 drawCompleteCameraCellText(canvas, valuePaint, cellRect, cells[idx].valueText,
-                    textAlign, commonScaledTextSize, cellTextPadding)
+                    textAlign, preferredCameraFontPx ?: commonScaledTextSize, cellTextPadding)
                 continue
             }
             drawCellValueText(

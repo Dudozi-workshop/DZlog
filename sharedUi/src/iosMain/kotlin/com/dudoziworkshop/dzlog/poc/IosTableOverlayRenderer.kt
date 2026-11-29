@@ -13,6 +13,7 @@ import com.dudoziworkshop.dzlog.feature.table.render.expandCameraOverlayForText
 import com.dudoziworkshop.dzlog.feature.table.render.overlayCellHorizontalInset
 import com.dudoziworkshop.dzlog.feature.table.render.overlayCellVerticalInset
 import com.dudoziworkshop.dzlog.feature.table.render.overlayPreferredFontPx
+import com.dudoziworkshop.dzlog.feature.table.render.preserveCameraOverlayBase
 import com.dudoziworkshop.dzlog.feature.table.render.measureContentDrivenLayout
 import kotlinx.cinterop.readBytes
 import kotlinx.cinterop.useContents
@@ -89,7 +90,8 @@ internal object IosTableOverlayRenderer {
             fun measureBold(text: String, size: Float) =
                 NSAttributedString.create(string = text,
                     attributes = mapOf<Any?, Any>(NSFontAttributeName to UIFont.boldSystemFontOfSize(size.toDouble()))).size()
-            expandCameraOverlayForText(initial, cells, maxW, maxH, style.valueScale,
+            val cameraBase = preserveCameraOverlayBase(initial, rowWeights, colWeights, maxW, maxH, style.valueScale)
+            expandCameraOverlayForText(cameraBase, cells, maxW, maxH, style.valueScale,
                 measureWidth = { text, size -> measureBold(text, size).useContents { width.toFloat() } },
                 measureLineHeight = { size -> measureBold("Ag한", size).useContents { height.toFloat() } })
         }
@@ -160,7 +162,7 @@ internal object IosTableOverlayRenderer {
                 }
             }
             val white = if (style.textColorMode == 1) style.manualTextColor == 0 else style.bgStyle == 0
-            val size = overlayPreferredFontPx(tableW, tableH, rows, cols, style.valueScale)
+            val size = layout?.cameraPreferredFontPx ?: overlayPreferredFontPx(tableW, tableH, rows, cols, style.valueScale)
             val ink = if (white) UIColor.whiteColor else UIColor.blackColor
             fun textAttributes(fontSize: Double) = mapOf<Any?, Any>(
                 NSFontAttributeName to UIFont.boldSystemFontOfSize(fontSize),
