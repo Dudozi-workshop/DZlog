@@ -14,6 +14,8 @@ import com.dudoziworkshop.dzlog.domain.model.WatermarkTextColorMode
 import com.dudoziworkshop.dzlog.domain.watermark.WatermarkBuilder.WatermarkCell
 import com.dudoziworkshop.dzlog.feature.table.render.TableLayoutCalculator
 import com.dudoziworkshop.dzlog.feature.table.render.computeRenderGridGeometry
+import com.dudoziworkshop.dzlog.feature.table.render.fitOverlayText
+import com.dudoziworkshop.dzlog.feature.table.render.RenderRootCell
 
 private const val BG_STYLE_BLACK = 0
 private const val BG_STYLE_WHITE = 1
@@ -337,6 +339,35 @@ private fun drawCellValueText(
         drawText(drawText, drawX, centerY, paint)
     }
     paint.color = originalColor
+}
+
+private fun drawCompleteCameraCellText(
+    canvas: Canvas,
+    paint: Paint,
+    cell: RectF,
+    value: String,
+    textAlign: Int,
+    preferredSize: Float,
+    requestedPadding: Float,
+) {
+    if (value.isEmpty() || cell.width() <= 0f || cell.height() <= 0f) return
+    val insetX = minOf(requestedPadding, cell.width() * 0.15f)
+    val insetY = minOf(1f, cell.height() * 0.10f)
+    val fit = fitOverlayText(
+        value, preferredSize, cell.width() - 2f * insetX, cell.height() - 2f * insetY,
+        measureWidth = { line, size -> paint.textSize = size; paint.measureText(line) },
+        measureLineHeight = { size -> paint.textSize = size; paint.fontMetrics.run { bottom - top } },
+    )
+    paint.textSize = fit.fontSizePx
+    val metrics = paint.fontMetrics
+    val height = metrics.bottom - metrics.top
+    val firstBaseline = cell.centerY() - height * fit.lines.size / 2f - metrics.top
+    canvas.withClip(cell) {
+        fit.lines.forEachIndexed { index, line ->
+            val x = resolveTextDrawX(cell.left, cell.width(), insetX, line, paint, textAlign)
+            drawText(line, x, firstBaseline + height * index, paint)
+        }
+    }
 }
 
 private fun resolveValueTextColor(bgStyle: Int, textColorMode: Int, manualTextColor: Int): Int {
@@ -667,6 +698,9 @@ fun drawWatermarkTableOnCanvasWithResolvedGeometry(
     rotationCwDeg: Int = 0,
     placeholderCellIndexes: Set<Int> = emptySet(),
     placeholderTextColorArgb: Int? = null,
+    preserveCameraCellText: Boolean = false,
+    preferredCameraFontPx: Float? = null,
+    cameraRootCells: List<RenderRootCell> = emptyList(),
 ) {
     val safeRows = rows.coerceAtLeast(1)
     val safeCols = cols.coerceAtLeast(1)
@@ -685,8 +719,37 @@ fun drawWatermarkTableOnCanvasWithResolvedGeometry(
 
     drawBackgroundRect(canvas, left, top, tableW, tableH, bgAlpha, bgStyle)
 
+    val mergedRoots = if (preserveCameraCellText) cameraRootCells.filter { it.rowSpan > 1 || it.colSpan > 1 }
+        else emptyList()
+    val spans = mergedRoots.associateBy { it.rowIndex * safeCols + it.colIndex }
+    val owners = IntArray(safeRows * safeCols) { it }
+    mergedRoots.forEach { root ->
+        val rootIndex = root.rowIndex * safeCols + root.colIndex
+        for (r in root.rowIndex until (root.rowIndex + root.rowSpan).coerceAtMost(safeRows))
+            for (c in root.colIndex until (root.colIndex + root.colSpan).coerceAtMost(safeCols))
+                owners[r * safeCols + c] = rootIndex
+    }
     if (drawGrid) {
-        drawGridLines(canvas, left, top, tableW, tableH, rowEdges, colEdges, bgStyle)
+        if (spans.isEmpty()) {
+            drawGridLines(canvas, left, top, tableW, tableH, rowEdges, colEdges, bgStyle)
+        } else {
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = resolveGridColor(bgStyle)
+                strokeWidth = 1.2f
+            }
+            for (r in 0 until safeRows) for (c in 0..safeCols) {
+                if (c == 0 || c == safeCols || owners[r * safeCols + c - 1] != owners[r * safeCols + c]) {
+                    val x = left + colEdges[c]
+                    canvas.drawLine(x, top + rowEdges[r], x, top + rowEdges[r + 1], paint)
+                }
+            }
+            for (r in 0..safeRows) for (c in 0 until safeCols) {
+                if (r == 0 || r == safeRows || owners[(r - 1) * safeCols + c] != owners[r * safeCols + c]) {
+                    val y = top + rowEdges[r]
+                    canvas.drawLine(left + colEdges[c], y, left + colEdges[c + 1], y, paint)
+                }
+            }
+        }
     }
 
     val rowHeights = sizesFromEdges(rowEdges)
@@ -710,10 +773,18 @@ fun drawWatermarkTableOnCanvasWithResolvedGeometry(
     for (r in 0 until safeRows) {
         for (c in 0 until safeCols) {
             val idx = r * safeCols + c
-            if (idx !in cells.indices) continue
+            if (idx !in cells.indices || owners[idx] != idx) continue
             val x = left + colEdges[c]
             val y = top + rowEdges[r]
-            val cellRect = RectF(x, y, x + colWidths[c], y + rowHeights[r])
+            val span = spans[idx]
+            val cellRect = if (span == null) RectF(x, y, x + colWidths[c], y + rowHeights[r])
+                else RectF(x, y, left + colEdges[(c + span.colSpan).coerceAtMost(safeCols)],
+                    top + rowEdges[(r + span.rowSpan).coerceAtMost(safeRows)])
+            if (preserveCameraCellText && idx !in placeholderCellIndexes) {
+                drawCompleteCameraCellText(canvas, valuePaint, cellRect, cells[idx].valueText,
+                    textAlign, preferredCameraFontPx ?: commonScaledTextSize, cellTextPadding)
+                continue
+            }
             drawCellValueText(
                 canvas = canvas,
                 paint = valuePaint,

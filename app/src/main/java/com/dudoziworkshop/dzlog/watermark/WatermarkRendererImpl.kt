@@ -9,6 +9,7 @@ import com.dudoziworkshop.dzlog.domain.watermark.WatermarkBuilder.WatermarkCell
 import com.dudoziworkshop.dzlog.feature.table.render.TableLayoutCalculator
 import com.dudoziworkshop.dzlog.feature.table.render.TableRenderPlacement
 import com.dudoziworkshop.dzlog.feature.table.render.buildCameraTableSceneFromPlacement
+import com.dudoziworkshop.dzlog.feature.table.render.buildRenderRootCells
 
 class WatermarkRendererImpl : WatermarkRenderer {
     override fun renderTable(
@@ -105,6 +106,9 @@ class WatermarkRendererImpl : WatermarkRenderer {
             bgStyle = bgStyle,
             drawGrid = drawGrid,
             rotationCwDeg = rotationCwDeg,
+            preserveCameraCellText = true,
+            preferredCameraFontPx = rendered.resolvedLayout.cameraPreferredFontPx,
+            cameraRootCells = buildRenderRootCells(templateCells),
         )
         return out
     }
