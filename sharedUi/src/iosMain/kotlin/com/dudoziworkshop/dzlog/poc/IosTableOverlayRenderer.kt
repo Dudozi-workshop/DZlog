@@ -124,25 +124,42 @@ internal object IosTableOverlayRenderer {
             if (style.gridEnabled) {
                 CGContextSetGrayStrokeColor(context, if (style.bgStyle == 0) 1.0 else 0.0, 110 / 255.0)
                 CGContextSetLineWidth(context, 1.2)
-                for (r in 0 until rows) for (c in 0..cols) {
-                    if (c == 0 || c == cols || owners[r * cols + c - 1] != owners[r * cols + c]) {
-                        CGContextMoveToPoint(context, x(c), y(r))
-                        CGContextAddLineToPoint(context, x(c), y(r + 1))
+                // Match Android's source-over composition at grid intersections:
+                // continuous rules on regular tables, exposed segments on merged tables.
+                fun stroke(x1: Double, y1: Double, x2: Double, y2: Double) {
+                    CGContextBeginPath(context)
+                    CGContextMoveToPoint(context, x1, y1)
+                    CGContextAddLineToPoint(context, x2, y2)
+                    CGContextStrokePath(context)
+                }
+                if (rects.none { it.rows > 1 || it.cols > 1 }) {
+                    for (c in 0..cols) stroke(x(c), y(0), x(c), y(rows))
+                    for (r in 0..rows) stroke(x(0), y(r), x(cols), y(r))
+                } else {
+                    for (r in 0 until rows) for (c in 0..cols) {
+                        if (c == 0 || c == cols || owners[r * cols + c - 1] != owners[r * cols + c]) {
+                            stroke(x(c), y(r), x(c), y(r + 1))
+                        }
+                    }
+                    for (r in 0..rows) for (c in 0 until cols) {
+                        if (r == 0 || r == rows || owners[(r - 1) * cols + c] != owners[r * cols + c]) {
+                            stroke(x(c), y(r), x(c + 1), y(r))
+                        }
                     }
                 }
-                for (r in 0..rows) for (c in 0 until cols) {
-                    if (r == 0 || r == rows || owners[(r - 1) * cols + c] != owners[r * cols + c]) {
-                        CGContextMoveToPoint(context, x(c), y(r))
-                        CGContextAddLineToPoint(context, x(c + 1), y(r))
-                    }
-                }
-                CGContextStrokePath(context)
             }
             val white = if (style.textColorMode == 1) style.manualTextColor == 0 else style.bgStyle == 0
             val base = (minOf(tableW / cols, tableH / rows) * 0.36f).coerceAtLeast(1f)
             val size = (base * style.valueScale / 100f).coerceAtLeast(1f).toDouble()
-            val attributes = mapOf<Any?, Any>(NSFontAttributeName to UIFont.boldSystemFontOfSize(size),
-                NSForegroundColorAttributeName to if (white) UIColor.whiteColor else UIColor.blackColor)
+            val ink = if (white) UIColor.whiteColor else UIColor.blackColor
+            val attributes = mapOf<Any?, Any>(
+                NSFontAttributeName to UIFont.boldSystemFontOfSize(size),
+                NSForegroundColorAttributeName to ink,
+                NSStrokeColorAttributeName to ink,
+                // Fill and lightly stroke the native glyph. Percent of point size;
+                // keep the existing font advances, alignment and cell boundaries.
+                NSStrokeWidthAttributeName to NSNumber.numberWithDouble(-1.75),
+            )
             val padding = (tableH * 0.08f).coerceIn(8f, 20f)
             for (cell in rects) {
                 val value = resolvedTexts[cell.row * cols + cell.col]

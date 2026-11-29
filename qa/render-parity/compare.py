@@ -54,6 +54,15 @@ def merged_grid_contrasts(image):
                        for x in separators) for y in row_centers)
 
 
+def validate_merged_grid(platform, image):
+    upper, lower = merged_grid_contrasts(image)
+    # Allow JPEG artifacts, but fail if the exact dividers covered by either
+    # merged cell come back, or if an exposed divider stops being visible.
+    if max(upper[0], lower[1]) > 20 or min(upper[1], lower[0]) < 45:
+        raise ValueError(f"{platform}: unexpected merged grid contrast {upper}, {lower}.")
+    return upper, lower
+
+
 def compare(android_log, ios_log, output):
     android, ios = read_outputs(android_log), read_outputs(ios_log)
     if android["source"] != ios["source"]:
@@ -84,7 +93,7 @@ def compare(android_log, ios_log, output):
         summary.append(f"{name}: mean absolute RGB difference {mean:.3f} / 255")
         if name == "merged-grid":
             for platform, result in (("Android", left), ("iOS", right)):
-                upper, lower = merged_grid_contrasts(result)
+                upper, lower = validate_merged_grid(platform, result)
                 summary.append(f"  {platform} internal line contrast (left, right): "
                                f"upper {upper}, lower {lower}")
 

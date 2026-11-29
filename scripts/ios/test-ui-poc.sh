@@ -3,6 +3,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 test_scope="${DZLOG_UI_TEST_SCOPE:-full}"
 case "$test_scope" in
+  project-relaunch) selection=(-only-testing:DZlogUiPocUITests/PreviewInteractionTests/testProductionProjectCreateSelectAndRelaunch) ;;
   settings) selection=(-only-testing:DZlogUiPocUITests/PreviewInteractionTests/testSettingsQualityAccessibilityAndPersistence) ;;
   quick-values) selection=(
     -only-testing:DZlogUiPocUITests/PreviewInteractionTests/testQuickTextFavoriteSurvivesCancellationAndRelaunch
@@ -90,6 +91,7 @@ cmp "$repo_root/iosApp/PoCApp/home_leaf_shadow_c.png" "$bundled_png"
 shasum -a 256 "$bundled_png" | tee "$evidence_dir/home-leaf-bundle-sha256.txt"
 # Bound native XCTest execution and preserve a partial transcript on simulator stalls.
 case "$test_scope" in
+  project-relaunch) limit_seconds=600 ;;
   settings) limit_seconds=480 ;;
   quick-values) limit_seconds=600 ;;
   # The 38-case media run includes the quick-results PhotoKit navigation regression.
