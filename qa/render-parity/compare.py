@@ -63,6 +63,28 @@ def validate_merged_grid(platform, image):
     return upper, lower
 
 
+def table_bounds_vs_source(source, result):
+    # Measure painted content against the same source, not against another
+    # platform's JPEG encoder. Ignore low-contrast compression noise.
+    bounds = ImageChops.difference(source, result).convert("L").point(
+        lambda value: 255 if value >= 28 else 0
+    ).getbbox()
+    if bounds is None:
+        raise ValueError("No painted table bounds found.")
+    return bounds
+
+
+def validate_table_placement(name, source, android, ios):
+    reference = table_bounds_vs_source(source, android)
+    actual = table_bounds_vs_source(source, ios)
+    offsets = tuple(b - a for a, b in zip(reference, actual))
+    # Diagnostic fixture at 240 x 320 only: existing rotation differs by
+    # up to 5 px. Guard against a placement regression, not exact pixels.
+    if max(abs(offset) for offset in offsets) > 6:
+        raise ValueError(f"{name}: iOS table edge offsets exceed 6 px: {offsets}.")
+    return offsets
+
+
 def compare(android_log, ios_log, output):
     android, ios = read_outputs(android_log), read_outputs(ios_log)
     if android["source"] != ios["source"]:
@@ -91,6 +113,8 @@ def compare(android_log, ios_log, output):
             board.paste(image, (x, y + header))
         mean = sum(ImageStat.Stat(diff).mean) / 3
         summary.append(f"{name}: mean absolute RGB difference {mean:.3f} / 255")
+        offsets = validate_table_placement(name, source, left, right)
+        summary.append(f"  iOS table edge offsets (left, top, right, bottom): {offsets} px")
         if name == "merged-grid":
             for platform, result in (("Android", left), ("iOS", right)):
                 upper, lower = validate_merged_grid(platform, result)
