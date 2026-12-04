@@ -1,5 +1,7 @@
 package com.dudoziworkshop.dzlog.domain.phrase
 
+import com.dudoziworkshop.dzlog.domain.model.RotatingCounterProgressMode
+import com.dudoziworkshop.dzlog.domain.model.TableEditorSlotDraft
 import com.dudoziworkshop.dzlog.domain.model.RotatingPhraseSet
 import com.dudoziworkshop.dzlog.domain.model.TableCellDataType
 import com.dudoziworkshop.dzlog.domain.model.TableCellState
@@ -83,5 +85,25 @@ class ManualCaptureStepPolicyTest {
         assertEquals(Int.MAX_VALUE, ManualCaptureStepPolicy.adjustNextCounter(Int.MAX_VALUE, 100))
         assertEquals(false, ManualCaptureStepPolicy.canStepBack(1, 0))
         assertEquals(true, ManualCaptureStepPolicy.canStepBack(3, -1))
+    }
+
+    @Test fun perPhraseCounterRestartsAtEachBoundary() {
+        val source = template.copy(
+            cells = listOf(a.copy(phraseCompletedShots = 0)),
+            phraseSets = listOf(RotatingPhraseSet("setA", "A", listOf("A", "B", "C"), defaultEvery = 2)),
+            fileNameSlotDrafts = listOf(TableEditorSlotDraft("CELL", "A", cellId = "a")),
+        )
+        val actual = (0..6).map { offset ->
+            ManualCaptureStepPolicy.previewNextCounter(1, offset, source,
+                ManualCaptureStepPolicy.offsetTemplate(source, offset))
+        }
+        assertEquals(listOf(1, 2, 1, 2, 1, 2, 1), actual)
+        assertEquals(2, ManualCaptureStepPolicy.previewNextCounter(1, -1, source,
+            ManualCaptureStepPolicy.offsetTemplate(source, -1)))
+        val continuous = source.copy(phraseSets = source.phraseSets.map {
+            it.copy(counterProgressMode = RotatingCounterProgressMode.CONTINUOUS)
+        })
+        assertEquals(3, ManualCaptureStepPolicy.previewNextCounter(1, 2, continuous,
+            ManualCaptureStepPolicy.offsetTemplate(continuous, 2)))
     }
 }
