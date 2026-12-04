@@ -974,7 +974,9 @@ fun CameraPreview(
                     },
                     onPrevious = {
                         val baseline = baseDerivedState.displayCounter
-                        if (baseline != null && ManualCaptureStepPolicy.canStepBack(baseline, manualStepOffset)) {
+                        if (baseline != null && manualStepOffset > Int.MIN_VALUE &&
+                            (ManualCaptureStepPolicy.canNavigatePhrase(effectiveTemplate) ||
+                                ManualCaptureStepPolicy.canStepBack(baseline, manualStepOffset))) {
                             manualStepOffset--
                         }
                     },
@@ -989,7 +991,9 @@ fun CameraPreview(
                     onNext = {
                         val baseline = baseDerivedState.displayCounter
                         if (baseline != null &&
-                            baseline.toLong() + manualStepOffset.toLong() < Int.MAX_VALUE.toLong()) {
+                            manualStepOffset < Int.MAX_VALUE &&
+                            (ManualCaptureStepPolicy.canNavigatePhrase(effectiveTemplate) ||
+                                baseline.toLong() + manualStepOffset.toLong() < Int.MAX_VALUE.toLong())) {
                             manualStepOffset++
                         }
                     },
