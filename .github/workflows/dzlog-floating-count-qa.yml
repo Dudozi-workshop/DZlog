@@ -68,6 +68,8 @@ jobs:
         run: bash ./gradlew :app:compileDebugKotlin --stacktrace
 
       - name: Full debug unit regression
+        env:
+          JAVA_TOOL_OPTIONS: '-Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2'
         run: bash ./gradlew :app:testDebugUnitTest --stacktrace
 
       - name: Build isolated QA APK
