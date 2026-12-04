@@ -53,6 +53,12 @@ internal object ManualCaptureStepPolicy {
         }
     }
 
+    fun canNavigatePhrase(template: TableTemplateState): Boolean =
+        filenamePhraseCell(template)?.let { cell ->
+            template.phraseSets.any { it.id == cell.phraseSetId && it.items.isNotEmpty() &&
+                it.counterProgressMode == RotatingCounterProgressMode.PER_PHRASE }
+        } == true
+
     private fun filenamePhraseCell(template: TableTemplateState): TableCellState? {
         val roots = template.cells.filter { cell ->
             cell.dataType == TableCellDataType.ROTATING_TEXT &&
