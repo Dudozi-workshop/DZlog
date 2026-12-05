@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/camera-floating-count-step-261118
+      - fix/camera-floating-phrase-counter-sync-261204
     paths:
       - 'app/**'
       - '.github/workflows/dzlog-floating-count-qa.yml'
@@ -13,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: dzlog-floating-count
+  group: dzlog-floating-count-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -67,14 +68,16 @@ jobs:
         run: bash ./gradlew :app:compileDebugKotlin --stacktrace
 
       - name: Full debug unit regression
+        env:
+          JAVA_TOOL_OPTIONS: '-Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2'
         run: bash ./gradlew :app:testDebugUnitTest --stacktrace
 
       - name: Build isolated QA APK
         run: |
           bash ./gradlew :app:assembleDebug \
             -PdzlogStandaloneQa=true \
-            -PdzlogQaInstanceTag=count \
-            -PdzlogDebugVersionCode=1000119 --stacktrace
+            -PdzlogQaInstanceTag=phrasecount \
+            -PdzlogDebugVersionCode=1000124 --stacktrace
 
       - name: Upload unit test reports
         if: always()

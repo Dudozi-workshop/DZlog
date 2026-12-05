@@ -59,7 +59,11 @@ internal fun computeCameraManualStepPreview(
         includePathInCounterScope = includePathInCounterScope,
         includeFilenameInCounterScope = includeFilenameInCounterScope,
         saveMode = saveMode,
-        syncedNextCounter = ManualCaptureStepPolicy.adjustNextCounter(storedNext, offset),
+        syncedNextCounter = ManualCaptureStepPolicy.previewNextCounter(
+            storedNext, offset,
+            ManualCaptureStepPolicy.filenamePhraseCell(template.fileNameSlotDrafts, base.captureScopeState.plan.resolvedCells),
+            ManualCaptureStepPolicy.filenamePhraseCell(adjustedTemplate.fileNameSlotDrafts, scope.plan.resolvedCells),
+        ),
         syncedRequest = request,
         tableResolver = tableResolver,
     )

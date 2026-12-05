@@ -538,6 +538,9 @@ fun CameraPreview(
             tableResolver = tableResolver,
         )
     }
+    val canNavigatePhrase = ManualCaptureStepPolicy.canNavigatePhrase(
+        ManualCaptureStepPolicy.filenamePhraseCell(effectiveTemplate.fileNameSlotDrafts, derivedState.captureScopeState.plan.resolvedCells)
+    )
     CameraNowTickEffect(
         lifecycleOwner = lifecycleOwner,
         cells = tableTemplateState.cells,
@@ -987,7 +990,9 @@ fun CameraPreview(
                     },
                     onPrevious = {
                         val baseline = baseDerivedState.displayCounter
-                        if (baseline != null && ManualCaptureStepPolicy.canStepBack(baseline, manualStepOffset)) {
+                        if (baseline != null && manualStepOffset > Int.MIN_VALUE &&
+                            (canNavigatePhrase ||
+                                ManualCaptureStepPolicy.canStepBack(baseline, manualStepOffset))) {
                             manualStepOffset--
                         }
                     },
@@ -1002,7 +1007,9 @@ fun CameraPreview(
                     onNext = {
                         val baseline = baseDerivedState.displayCounter
                         if (baseline != null &&
-                            baseline.toLong() + manualStepOffset.toLong() < Int.MAX_VALUE.toLong()) {
+                            manualStepOffset < Int.MAX_VALUE &&
+                            (canNavigatePhrase ||
+                                baseline.toLong() + manualStepOffset.toLong() < Int.MAX_VALUE.toLong())) {
                             manualStepOffset++
                         }
                     },

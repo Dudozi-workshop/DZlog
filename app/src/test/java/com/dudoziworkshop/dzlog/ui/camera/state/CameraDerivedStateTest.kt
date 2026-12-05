@@ -69,7 +69,8 @@ class CameraDerivedStateTest {
             includePathInCounterScope = true, includeFilenameInCounterScope = true,
             saveMode = SaveMode.BOTH, tableResolver = TableResolver(),
         )
-        assertEquals("B_103.jpg", shifted.finalCapturePreview!!.displayName)
+        assertEquals("B_1.jpg", shifted.finalCapturePreview!!.displayName)
+        assertEquals(1, shifted.displayCounter)
         assertEquals("Pictures/DZlog/B/", shifted.finalCapturePreview!!.relativePathPreview)
         assertEquals("A_104.jpg", base.topDisplayName)
         assertEquals(0, shifted.finalCapturePreview!!.tablePatch.phraseProgressByCellId["phrase-1"]?.index)
