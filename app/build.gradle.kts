@@ -1,5 +1,6 @@
 import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
+import org.gradle.api.tasks.testing.Test
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension
 
@@ -122,6 +123,13 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
     arg("room.incremental", "true")
     arg("room.expandProjection", "true")
+}
+
+// Robolectric fetches its Android runtime in the forked test JVM.
+val robolectricRepo = providers.systemProperty("robolectric.dependency.repo.url")
+    .orElse("https://repo.maven.apache.org/maven2")
+tasks.withType<Test>().configureEach {
+    systemProperty("robolectric.dependency.repo.url", robolectricRepo.get())
 }
 
 dependencies {
