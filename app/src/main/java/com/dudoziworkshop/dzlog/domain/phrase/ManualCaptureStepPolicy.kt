@@ -4,6 +4,10 @@ import com.dudoziworkshop.dzlog.domain.model.RotatingCounterProgressMode
 import com.dudoziworkshop.dzlog.domain.model.RotatingPhraseSet
 import com.dudoziworkshop.dzlog.domain.model.TableCellDataType
 import com.dudoziworkshop.dzlog.domain.model.TableCellState
+import com.dudoziworkshop.dzlog.domain.model.FILE_NAME_SLOT_COUNT
+import com.dudoziworkshop.dzlog.domain.model.TableEditorSlotDraft
+import com.dudoziworkshop.dzlog.domain.naming.resolveRotatingFileNameCell
+import com.dudoziworkshop.dzlog.domain.table.ResolvedCell
 import com.dudoziworkshop.dzlog.domain.model.TableTemplateState
 
 /**
@@ -32,20 +36,19 @@ internal object ManualCaptureStepPolicy {
     fun previewNextCounter(
         storedNext: Int,
         offset: Int,
-        source: TableTemplateState,
-        target: TableTemplateState,
+        source: ResolvedCell?,
+        target: ResolvedCell?,
     ): Int {
-        val cell = filenamePhraseCell(source)
-            ?: return adjustNextCounter(storedNext, offset)
-        val set = source.phraseSets.firstOrNull { it.id == cell.phraseSetId }
-            ?: return adjustNextCounter(storedNext, offset)
-        if (set.counterProgressMode == RotatingCounterProgressMode.CONTINUOUS || set.items.isEmpty()) {
-            return adjustNextCounter(storedNext, offset)
-        }
-        val targetCell = target.cells.firstOrNull { it.cellId == cell.cellId }
-            ?: return adjustNextCounter(storedNext, offset)
-        val before = CellPhraseProgressPolicy.current(cell, set)
+        val targetCell = target?.raw
+        val set = target?.rotatingPhraseSet
+        if (targetCell == null || set == null || set.items.isEmpty() ||
+            set.counterProgressMode == RotatingCounterProgressMode.CONTINUOUS
+        ) return adjustNextCounter(storedNext, offset)
+
         val after = CellPhraseProgressPolicy.current(targetCell, set)
+        val sourceCell = source?.raw
+        if (sourceCell == null || sourceCell.cellId != targetCell.cellId) return after.completedShots + 1
+        val before = CellPhraseProgressPolicy.current(sourceCell, set)
         return if (before.index == after.index) {
             adjustNextCounter(storedNext, after.completedShots - before.completedShots)
         } else {
@@ -53,32 +56,22 @@ internal object ManualCaptureStepPolicy {
         }
     }
 
-    fun canNavigatePhrase(template: TableTemplateState): Boolean =
-        filenamePhraseCell(template)?.let { cell ->
-            template.phraseSets.any { it.id == cell.phraseSetId && it.items.isNotEmpty() &&
-                it.counterProgressMode == RotatingCounterProgressMode.PER_PHRASE }
-        } == true
+    fun canNavigatePhrase(cell: ResolvedCell?): Boolean {
+        val set = cell?.rotatingPhraseSet ?: return false
+        return set.items.isNotEmpty() && set.counterProgressMode == RotatingCounterProgressMode.PER_PHRASE
+    }
 
-    private fun filenamePhraseCell(template: TableTemplateState): TableCellState? {
-        val roots = template.cells.filter { cell ->
-            cell.dataType == TableCellDataType.ROTATING_TEXT &&
-                template.cells.none { parent ->
-                    parent.cellId != cell.cellId &&
-                        cell.rowIndex in parent.rowIndex until (parent.rowIndex + parent.rowSpan) &&
-                        cell.colIndex in parent.colIndex until (parent.colIndex + parent.colSpan)
-                }
-        }
-        return template.fileNameSlotDrafts.firstNotNullOfOrNull { draft ->
+    fun filenamePhraseCell(drafts: List<TableEditorSlotDraft?>, cells: List<ResolvedCell>): ResolvedCell? =
+        drafts.take(FILE_NAME_SLOT_COUNT).firstNotNullOfOrNull { draft ->
             when {
                 draft?.kind.equals("CELL", ignoreCase = true) ->
-                    roots.firstOrNull { it.cellId == draft?.cellId }
+                    cells.firstOrNull { it.id == draft?.cellId && it.type == TableCellDataType.ROTATING_TEXT }
                 draft?.kind.equals("FORMAT", ignoreCase = true) &&
                     draft?.formatType.equals("ROTATING_TEXT", ignoreCase = true) ->
-                    roots.firstOrNull()
+                    resolveRotatingFileNameCell(cells)
                 else -> null
             }
         }
-    }
 
     fun offsetTemplate(template: TableTemplateState, steps: Int): TableTemplateState {
         if (steps == 0) return template
