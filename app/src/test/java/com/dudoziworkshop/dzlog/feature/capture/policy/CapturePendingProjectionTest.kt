@@ -37,6 +37,76 @@ class CapturePendingProjectionTest {
             )
         )
 
+    @Test fun followModeSurvivesCameraReentryAndResetsForAnotherProject() {
+        val projection = CapturePendingProjection()
+        assertTrue(projection.bindTemplate("t", "one"))
+        projection.add(shot("a", 1, 1, 1), followPhraseAfterCapture = true)
+        assertTrue(!projection.bindTemplate("t", "two"))
+        assertTrue(projection.followsPhraseCounter)
+        val after = template.applyPatch(projection.completeFirst("a"))
+        projection.recordCommittedTemplate(after)
+        assertTrue(projection.bindTemplate("t", "one"))
+        assertTrue(projection.followsPhraseCounter)
+        assertEquals(after, projection.previewTemplate(template))
+        assertTrue(projection.bindTemplate("t", "two"))
+        assertTrue(!projection.followsPhraseCounter)
+        assertEquals(template, projection.previewTemplate(template))
+    }
+
+    @Test fun undoSecondCaptureKeepsLocalNumberAndUndoFirstRestoresOriginalMode() {
+        val projection = CapturePendingProjection()
+        val history = CapturePhraseUndoHistory()
+        projection.bindTemplate("t", "one")
+        projection.add(shot("first", 1, 1, 1), followPhraseAfterCapture = true)
+        projection.add(shot("second", 2, 2), followPhraseAfterCapture = true)
+        var committed = template
+        for (pending in projection.snapshot()) {
+            val after = committed.applyPatch(projection.completeFirst(pending.id))
+            projection.recordCommittedTemplate(after)
+            history.record("t", listOf(pending.id), committed, after,
+                followedPhraseBefore = pending.followedPhraseBefore, projectId = "one")
+            committed = after
+        }
+        fun undo(id: String) {
+            val entry = requireNotNull(history.deleted(listOf(id)))
+            committed = requireNotNull(history.restore(committed, entry))
+            projection.recordUndo(committed, entry)
+            history.acknowledgeRestored(entry)
+        }
+        undo("second")
+        assertTrue(projection.followsPhraseCounter)
+        assertEquals(1, projection.previewTemplate(template).cells[1].phraseCompletedShots)
+        undo("first")
+        assertTrue(!projection.followsPhraseCounter)
+        assertEquals(0, projection.previewTemplate(template).cells[1].phraseIndex)
+    }
+
+    @Test fun rejectedReservationDoesNotChangeModeAndSyncOrEditEndsFollow() {
+        val projection = CapturePendingProjection()
+        projection.bindTemplate("t")
+        projection.add(shot("a", 1, 1), followPhraseAfterCapture = true)
+        assertThrows(IllegalStateException::class.java) { projection.add(shot("b", 1, 2)) }
+        assertTrue(projection.followsPhraseCounter)
+        projection.completeFirst("a")
+        projection.resetPhraseCounter()
+        assertTrue(!projection.followsPhraseCounter)
+        projection.add(shot("c", 1, 1), followPhraseAfterCapture = true)
+        projection.completeFirst("c")
+        assertTrue(projection.invalidateCommittedAfterExternalEdit("t"))
+        assertTrue(!projection.followsPhraseCounter)
+    }
+
+    @Test fun wrappedNumberWaitsForDurableAcknowledgement() {
+        val projection = CapturePendingProjection()
+        projection.add(shot("a", 2, 1), followPhraseAfterCapture = true)
+        assertTrue(projection.blocksPhraseReservation(scope, 1, acknowledging = false))
+        assertTrue(!projection.blocksPhraseReservation(scope, 3, acknowledging = false))
+        assertTrue(!projection.blocksPhraseReservation(scope.copy(streamPrefix = "other"), 1, acknowledging = false))
+        projection.completeFirst("a")
+        assertTrue(projection.blocksPhraseReservation(scope, 1, acknowledging = true))
+        assertTrue(!projection.blocksPhraseReservation(scope, 1, acknowledging = false))
+    }
+
     @Test fun speculativePreviewAdvancesWithoutMutatingSavedTemplate() {
         val projection = CapturePendingProjection()
         projection.add(shot("first", 1, 1))

@@ -20,6 +20,7 @@ internal class CapturePendingProjection {
         val scope: CaptureReservationScope,
         val counter: Int,
         val templatePatch: TablePatch,
+        val followedPhraseBefore: Boolean = false,
     )
 
     private val pending = linkedMapOf<String, Shot>()
@@ -29,17 +30,31 @@ internal class CapturePendingProjection {
     private var latestCommittedTemplate: TableTemplateState? = null
 
     private var boundTemplateId: String? = null
+    private var boundProjectId: String? = null
+
+    // Follow the selected position across camera recreation and catalog normalization.
+    // The template already owns the actual phrase indices and completed counts.
+    @Volatile
+    var followsPhraseCounter = false
+        private set
+
+    @Synchronized
+    fun resetPhraseCounter() {
+        followsPhraseCounter = false
+    }
 
     /**
      * A session projection must never carry an old template's committed cache
      * into a different quick template. A switch during pending shots is unsafe.
      */
     @Synchronized
-    fun bindTemplate(id: String?): Boolean {
-        if (boundTemplateId == id) return true
+    fun bindTemplate(id: String?, projectId: String? = null): Boolean {
+        if (boundTemplateId == id && boundProjectId == projectId) return true
         if (pending.isNotEmpty()) return false
         latestCommittedTemplate = null
         boundTemplateId = id
+        boundProjectId = projectId
+        followsPhraseCounter = false
         return true
     }
 
@@ -75,18 +90,26 @@ internal class CapturePendingProjection {
     fun invalidateCommittedAfterExternalEdit(templateId: String): Boolean {
         if (boundTemplateId != templateId || pending.isNotEmpty()) return false
         latestCommittedTemplate = null
+        followsPhraseCounter = false
         return true
     }
 
-
     @Synchronized
-    fun add(shot: Shot) {
+    fun add(shot: Shot, followPhraseAfterCapture: Boolean = false) {
         require(shot.counter > 0)
         require(!pending.containsKey(shot.id)) { "Duplicate pending capture: ${shot.id}" }
         check(pending.values.none { it.scope == shot.scope && it.counter == shot.counter }) {
             "Duplicate counter reservation in the same capture stream"
         }
-        pending[shot.id] = shot
+        pending[shot.id] = shot.copy(followedPhraseBefore = followsPhraseCounter)
+        followsPhraseCounter = followPhraseAfterCapture
+    }
+
+    @Synchronized
+    fun recordUndo(restored: TableTemplateState, entry: CapturePhraseUndoHistory.Entry) {
+        latestCommittedTemplate = restored
+        followsPhraseCounter = entry.followedPhraseBefore && entry.templateId == boundTemplateId &&
+            entry.projectId == boundProjectId
     }
 
     @Synchronized
@@ -94,6 +117,12 @@ internal class CapturePendingProjection {
         pending.values.fold(committedBase(base)) { current, shot ->
             current.applyPatch(shot.templatePatch)
         }
+
+    // The journal still reserves the number until acknowledgement finishes,
+    // even after completeFirst has released it from the preview queue.
+    @Synchronized
+    fun blocksPhraseReservation(scope: CaptureReservationScope, number: Int, acknowledging: Boolean): Boolean =
+        followsPhraseCounter && (acknowledging || (pending.isNotEmpty() && nextCounter(scope, number) != number))
 
     @Synchronized
     fun nextCounter(scope: CaptureReservationScope, nextFromMediaStore: Int): Int =

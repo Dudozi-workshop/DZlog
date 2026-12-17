@@ -127,6 +127,27 @@ class CameraDerivedStateTest {
         assertEquals("X_오_3.jpg", name(continuous, 2))
     }
 
+    @Test fun mixedIntervalsKeepCounterWatermarkAndNameInStepAcrossBothDirections() {
+        val phrase = TableCellState(0, 0, cellId = "p", dataType = TableCellDataType.ROTATING_TEXT, phraseSetId = "p")
+        val counter = TableCellState(0, 1, cellId = "n", dataType = TableCellDataType.COUNTER)
+        val t = template.copy(cols = 2, cells = listOf(phrase, counter),
+            phraseSets = listOf(RotatingPhraseSet("p", "시료", listOf("아", "오", "이"),
+                itemEveryOverrides = listOf(2, 3, 1))),
+            fileNameSlotDrafts = listOf(TableEditorSlotDraft("CELL", "문구", cellId = "p")))
+        val expected = listOf("아_1", "아_2", "오_1", "오_2", "오_3", "이_1")
+        val base = state(t, request = request(t), next = 9)
+        for (step in -12..12) {
+            if (step == 0) continue
+            val result = computeCameraManualStepPreview(base, t, step, now, 0, 1, true, true,
+                SaveMode.BOTH, TableResolver()).finalCapturePreview!!
+            val name = expected[Math.floorMod(step, expected.size)]
+            assertEquals("$name.jpg", result.displayName)
+            assertEquals(name.substringAfter("_"), result.resolvedCells.single { it.id == "n" }.resolvedText)
+            assertEquals(result.usedCounter + 1, result.tablePatch.updatesByCellId["n"]?.toInt())
+        }
+        assertEquals(9, base.displayCounter)
+    }
+
     @Test fun matchingReadEnablesFinalNameAndCounter() {
         val result = state(request = request())
         assertEquals(42, result.displayCounter)

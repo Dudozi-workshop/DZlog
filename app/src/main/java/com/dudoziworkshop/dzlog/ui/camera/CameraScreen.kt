@@ -76,7 +76,6 @@ import com.dudoziworkshop.dzlog.feature.capture.policy.CapturePendingProjection
 import com.dudoziworkshop.dzlog.feature.capture.policy.CaptureReviewPolicy
 import com.dudoziworkshop.dzlog.feature.capture.policy.CaptureTemplateCommitPolicy
 import com.dudoziworkshop.dzlog.feature.capture.policy.CaptureReservationScope
-import com.dudoziworkshop.dzlog.domain.table.applyPatch
 import com.dudoziworkshop.dzlog.domain.model.ContinuousPreviewMode
 import com.dudoziworkshop.dzlog.domain.model.PhotoQualityMode
 import com.dudoziworkshop.dzlog.domain.model.SaveMode
@@ -295,8 +294,8 @@ fun CameraPreview(
             asyncCaptureService.pendingProjection, readOnlyTour,
         )
     }
-    val templateSessionSafe = remember(asyncCaptureService, quickTemplateId) {
-        pendingProjection.bindTemplate(quickTemplateId)
+    val templateSessionSafe = remember(pendingProjection, quickTemplateId, projectId) {
+        pendingProjection.bindTemplate(quickTemplateId, projectId)
     }
     val activeTemplate = rememberUpdatedState(tableTemplateState)
     val persistCapturedTemplate = rememberUpdatedState(onPersistCapturedTemplate)
@@ -327,7 +326,7 @@ fun CameraPreview(
     // StateFlow delivers the current version after a screen recreation, even if
     // the original SharedFlow completion event was missed while off-screen.
     // The journal, not the event, is authoritative about committed media.
-    LaunchedEffect(asyncCaptureService, quickTemplateId) {
+    LaunchedEffect(asyncCaptureService, quickTemplateId, projectId) {
         if (readOnlyTour) return@LaunchedEffect
         // Wait until navigation has restored the active catalog. Writing a
         // receipt against an uninitialized template would corrupt progress.
@@ -410,6 +409,8 @@ fun CameraPreview(
                             before = base,
                             after = applied,
                             captureRelativePath = receipt.snapshot.request.relativePath,
+                            followedPhraseBefore = appliesPending && pending.first().followedPhraseBefore,
+                            projectId = receipt.snapshot.projectId,
                         )
                         UndoCapturePolicy.pushCapture(sessionCaptureStack, uris)
                     }
@@ -479,27 +480,16 @@ fun CameraPreview(
     val fnDelim = NamingFormatDefaults.FILE_NAME_DELIMITER
     val dateFormat = NamingFormatDefaults.DATE_FORMAT_DEFAULT
     val timeFormat = NamingFormatDefaults.TIME_FORMAT_CAPTURE_DEFAULT
-    // A persisted catalog update may lag behind the committed receipt.
-    // Recompute from the committed base even before Compose delivers that update.
-    var manualStepOffset by remember(quickTemplateId) { mutableIntStateOf(0) }
-    LaunchedEffect(quickTemplateId, tableTemplateState) {
-        // An external edit or a newly committed template is authoritative.
-        manualStepOffset = 0
-    }
+    var manualStepOffset by remember(projectId, quickTemplateId, tableTemplateState) { mutableIntStateOf(0) }
+    // The saved catalog may lag one frame behind the receipt and pending shots.
     val effectiveTemplate = remember(
-        tableTemplateState,
+        projectId, quickTemplateId, pendingProjection, tableTemplateState,
         ui.capture.pendingProjectionVersion,
         pendingAcknowledgement,
     ) {
         pendingProjection.previewTemplate(tableTemplateState)
     }
-    var nextManualPhraseTemplate by remember(projectId, quickTemplateId) {
-        mutableStateOf<TableTemplateState?>(null)
-    }
-    val followManualPhrase = nextManualPhraseTemplate == effectiveTemplate
-    LaunchedEffect(effectiveTemplate) {
-        if (nextManualPhraseTemplate != effectiveTemplate) nextManualPhraseTemplate = null
-    }
+    val followManualPhrase = pendingProjection.followsPhraseCounter
     val baseDerivedState = remember(
         effectiveTemplate,
         ui.capture.now,
@@ -559,9 +549,13 @@ fun CameraPreview(
     val scopedCounterStream = derivedState.scopedCounterStream
     val finalCapturePreview = derivedState.finalCapturePreview
     val displayCounter = derivedState.displayCounter
-    val reservationBlocked = if (followManualPhrase && displayCounter != null && ui.capture.pendingSaveCount > 0) {
+    val reservationBlocked = if (followManualPhrase && displayCounter != null) {
         val key = scopedCounterStream.captureStreamKey
-        pendingProjection.nextCounter(CaptureReservationScope(key.relativePathKey, key.prefix), displayCounter) != displayCounter
+        pendingProjection.blocksPhraseReservation(
+            CaptureReservationScope(key.relativePathKey, key.prefix),
+            displayCounter,
+            acknowledging = pendingAcknowledgement != null,
+        )
     } else false
 
     val latestImageController = rememberLatestImageController(
@@ -597,7 +591,6 @@ fun CameraPreview(
         }
         undoDeletionIncomplete = phraseUndoHistory.hasIncompleteDeletion()
         latestImageController.reload()
-        nextManualPhraseTemplate = null
         cameraViewModel.onUndoCommitted()
         if (entry == null) return
         if (entry.templateId != quickTemplateId) {
@@ -610,7 +603,7 @@ fun CameraPreview(
                 val beforeRestore = pendingProjection.committedBase(activeTemplate.value)
                 val restored = phraseUndoHistory.restore(beforeRestore, entry)
                 if (restored != null && persistCapturedTemplate.value(restored)) {
-                    pendingProjection.recordCommittedTemplate(restored)
+                    pendingProjection.recordUndo(restored, entry)
                     phraseUndoHistory.acknowledgeRestored(entry)
                     ui.capture.pendingProjectionVersion++
                 } else {
@@ -719,12 +712,8 @@ fun CameraPreview(
         sessionCaptureStack = sessionCaptureStack,
         latestImageController = latestImageController,
         onCaptureCommitted = onCaptureCommitted,
-        onCaptureReserved = {
-            nextManualPhraseTemplate = if ((manualStepOffset != 0 || followManualPhrase) && canNavigatePhrase) {
-                finalCapturePreview?.let { effectiveTemplate.applyPatch(it.tablePatch) }
-            } else null
-            manualStepOffset = 0
-        },
+        onCaptureReserved = { manualStepOffset = 0 },
+        followPhraseAfterCapture = (manualStepOffset != 0 || followManualPhrase) && canNavigatePhrase,
         onTemplateChange = onTemplateChange,
         buildWatermarkConfig = ::buildWatermarkConfig,
     )
@@ -1017,7 +1006,7 @@ fun CameraPreview(
                         }
                     },
                     onSync = {
-                        nextManualPhraseTemplate = null
+                        pendingProjection.resetPhraseCounter()
                         manualStepOffset = 0
                         // Re-read the configured next number; do not erase
                         // unrelated manual counter overrides from Quick Edit.
@@ -1092,7 +1081,12 @@ fun CameraPreview(
                     selectionMemory = quickEditSelectionMemory,
                     onTemplateSelect = onQuickTemplateSelect,
                     onDismiss = { showQuickValueSheet = false },
-                    onCommit = if (guideQuick) ({ _: TableTemplateState -> }) else onTemplateChange,
+                    onCommit = { edited ->
+                        if (!guideQuick) {
+                            pendingProjection.resetPhraseCounter()
+                            onTemplateChange(edited)
+                        }
+                    },
                 )
             }
         }

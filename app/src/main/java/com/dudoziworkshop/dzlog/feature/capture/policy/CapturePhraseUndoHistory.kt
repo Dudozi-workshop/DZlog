@@ -17,6 +17,8 @@ class CapturePhraseUndoHistory {
         val before: Map<String, CellPhraseProgress>,
         val after: Map<String, CellPhraseProgress>,
         val phraseSetIds: Map<String, String?>,
+        val followedPhraseBefore: Boolean = false,
+        val projectId: String? = null,
     )
 
     private class Tracked(val entry: Entry) {
@@ -43,6 +45,8 @@ class CapturePhraseUndoHistory {
         before: TableTemplateState,
         after: TableTemplateState,
         captureRelativePath: String? = null,
+        followedPhraseBefore: Boolean = false,
+        projectId: String? = null,
     ) {
         if (templateId.isNullOrBlank()) return
         val normalized = uris.filter { it.isNotBlank() }.toSet()
@@ -63,6 +67,8 @@ class CapturePhraseUndoHistory {
         entries.add(Tracked(Entry(
             templateId = templateId,
             captureRelativePath = captureRelativePath,
+            followedPhraseBefore = followedPhraseBefore,
+            projectId = projectId,
             initialUris = normalized,
             before = states(beforeCells),
             after = states(afterCells),

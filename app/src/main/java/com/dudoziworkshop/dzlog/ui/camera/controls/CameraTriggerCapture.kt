@@ -46,6 +46,7 @@ internal fun buildCameraTriggerCapture(
     onTemplateChange: (TableTemplateState) -> Unit,
     onCaptureCommitted: () -> Unit,
     onCaptureReserved: () -> Unit = {},
+    followPhraseAfterCapture: Boolean = false,
     buildWatermarkConfig: (
         anchor: WatermarkTableAnchor,
         offsetXRatio: Int,
@@ -175,6 +176,7 @@ internal fun buildCameraTriggerCapture(
         repository = repository,
         asyncService = asyncService,
         pendingProjection = pendingProjection,
+        followPhraseAfterCapture = followPhraseAfterCapture,
         buildWatermarkConfig = buildWatermarkConfig,
         onApplyTemplatePatch = { onTemplateChange(it) },
         // 정책 변경: 촬영 성공 직후에는 optimistic UI를 우선하고 즉시 강한 readback resync는 생략한다.

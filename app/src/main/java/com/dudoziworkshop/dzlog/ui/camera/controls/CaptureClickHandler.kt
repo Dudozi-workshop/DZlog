@@ -83,6 +83,7 @@ internal fun handleCaptureClick(
     repository: DzlogRepositoryImpl,
     asyncService: CaptureAsyncCaptureService? = null,
     pendingProjection: CapturePendingProjection? = null,
+    followPhraseAfterCapture: Boolean = false,
     buildWatermarkConfig: (
         anchor: WatermarkTableAnchor,
         offsetXRatio: Int,
@@ -179,7 +180,8 @@ internal fun handleCaptureClick(
                     scope = reservationScope,
                     counter = reserved.reservation.counter,
                     templatePatch = finalCapturePreview.tablePatch,
-                )
+                ),
+                followPhraseAfterCapture = followPhraseAfterCapture,
             )
             callbacks.onAsyncReservationCreated(
                 reserved.reservation.id, continuousPreviewMode,
