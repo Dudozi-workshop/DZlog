@@ -51,6 +51,7 @@ data class CaptureRecord(
     val resultUri: String? = null,
     val originalRelativePath: String? = null,
     val resultRelativePath: String? = null,
+    val autoCounter: Int? = null,
 ) {
     init {
         require(captureId.isNotBlank()) { "Capture ID is required" }

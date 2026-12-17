@@ -297,6 +297,18 @@ fun CameraPreview(
     val templateSessionSafe = remember(pendingProjection, quickTemplateId, projectId) {
         pendingProjection.bindTemplate(quickTemplateId, projectId)
     }
+    val steps = asyncCaptureService.steps.takeIf { !readOnlyTour && templateSessionSafe }
+    val savedStep = remember(steps, projectId, quickTemplateId, tableTemplateState) {
+        steps?.read(projectId, quickTemplateId, tableTemplateState)
+    }
+    var manualStepOffset by remember(steps, projectId, quickTemplateId, tableTemplateState) {
+        savedStep?.let { pendingProjection.restoreFollow(it.follow) }
+        mutableIntStateOf(savedStep?.offset ?: 0)
+    }
+    fun selectStep(offset: Int) {
+        manualStepOffset = offset
+        steps?.save(projectId, quickTemplateId, tableTemplateState, offset, pendingProjection.followsPhraseCounter)
+    }
     val activeTemplate = rememberUpdatedState(tableTemplateState)
     val persistCapturedTemplate = rememberUpdatedState(onPersistCapturedTemplate)
     val latestCommittedCallback = rememberUpdatedState(onCaptureCommitted)
@@ -395,6 +407,11 @@ fun CameraPreview(
                     }
                     if (appliesPending) pendingProjection.completeFirst(id)
                     pendingProjection.recordCommittedTemplate(applied)
+                    steps?.save(receipt.snapshot.projectId, quickTemplateId, applied, 0, receipt.snapshot.followPhrase)
+                    if (!appliesPending && projectId == receipt.snapshot.projectId) {
+                        pendingProjection.restoreFollow(receipt.snapshot.followPhrase)
+                        manualStepOffset = 0
+                    }
                     pendingAcknowledgement = listOf(id) to applied
                     withContext(Dispatchers.IO) {
                         asyncCaptureService.acknowledgeTemplateApplied(id)
@@ -480,7 +497,6 @@ fun CameraPreview(
     val fnDelim = NamingFormatDefaults.FILE_NAME_DELIMITER
     val dateFormat = NamingFormatDefaults.DATE_FORMAT_DEFAULT
     val timeFormat = NamingFormatDefaults.TIME_FORMAT_CAPTURE_DEFAULT
-    var manualStepOffset by remember(projectId, quickTemplateId, tableTemplateState) { mutableIntStateOf(0) }
     // The saved catalog may lag one frame behind the receipt and pending shots.
     val effectiveTemplate = remember(
         projectId, quickTemplateId, pendingProjection, tableTemplateState,
@@ -604,6 +620,8 @@ fun CameraPreview(
                 val restored = phraseUndoHistory.restore(beforeRestore, entry)
                 if (restored != null && persistCapturedTemplate.value(restored)) {
                     pendingProjection.recordUndo(restored, entry)
+                    manualStepOffset = 0
+                    steps?.save(projectId, quickTemplateId, restored, 0, pendingProjection.followsPhraseCounter)
                     phraseUndoHistory.acknowledgeRestored(entry)
                     ui.capture.pendingProjectionVersion++
                 } else {
@@ -1002,12 +1020,12 @@ fun CameraPreview(
                         if (baseline != null && manualStepOffset > Int.MIN_VALUE &&
                             (canNavigatePhrase ||
                                 ManualCaptureStepPolicy.canStepBack(baseline, manualStepOffset))) {
-                            manualStepOffset--
+                            selectStep(manualStepOffset - 1)
                         }
                     },
                     onSync = {
                         pendingProjection.resetPhraseCounter()
-                        manualStepOffset = 0
+                        selectStep(0)
                         // Re-read the configured next number; do not erase
                         // unrelated manual counter overrides from Quick Edit.
                         ui.counter.scopeNextCounter = null
@@ -1020,7 +1038,7 @@ fun CameraPreview(
                             manualStepOffset < Int.MAX_VALUE &&
                             (canNavigatePhrase ||
                                 baseline.toLong() + manualStepOffset.toLong() < Int.MAX_VALUE.toLong())) {
-                            manualStepOffset++
+                            selectStep(manualStepOffset + 1)
                         }
                     },
                     modifier = Modifier.matchParentSize().zIndex(81f),
@@ -1084,6 +1102,7 @@ fun CameraPreview(
                     onCommit = { edited ->
                         if (!guideQuick) {
                             pendingProjection.resetPhraseCounter()
+                            selectStep(0)
                             onTemplateChange(edited)
                         }
                     },

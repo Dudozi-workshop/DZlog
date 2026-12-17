@@ -7,6 +7,7 @@ import com.dudoziworkshop.dzlog.data.preferences.dataStore
 import com.dudoziworkshop.dzlog.domain.project.CaptureProject
 import com.dudoziworkshop.dzlog.domain.project.CaptureProjectRegistry
 import java.util.UUID
+import com.dudoziworkshop.dzlog.domain.project.dailyTarget
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -26,6 +27,21 @@ class CaptureProjectStore(private val context: Context) {
     }
 
     suspend fun load(): CaptureProjectRegistry = changes.first()
+
+    internal suspend fun ensureDay(day: String, time: Long, templateId: String?): String {
+        var target = ""
+        updateRegistry { registry ->
+            val project = registry.dailyTarget(day, time, UUID.randomUUID().toString())
+            target = project.id
+            val saved = project.copy(lastTemplateId = templateId ?: project.lastTemplateId)
+            when {
+                registry.find(target) == null -> registry.copy(projects = registry.projects + saved)
+                saved == project -> registry
+                else -> registry.copy(projects = registry.projects.map { if (it.id == target) saved else it })
+            }
+        }
+        return target
+    }
 
     suspend fun createProject(name: String, initialTemplateId: String? = null): CaptureProjectRegistry {
         val projectId = UUID.randomUUID().toString()

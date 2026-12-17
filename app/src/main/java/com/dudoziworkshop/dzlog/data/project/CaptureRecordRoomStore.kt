@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.map
  * Independent, indexed capture index. Do not migrate dzlog.db or overwrite the
  * version-1 DataStore project/URI groups as part of initializing this database.
  */
-@Database(entities = [CaptureRecordEntity::class], version = 1, exportSchema = true)
+@Database(entities = [CaptureRecordEntity::class], version = 2, exportSchema = true)
 internal abstract class CaptureRecordRoomDatabase : RoomDatabase() {
     abstract fun captureRecordDao(): CaptureRecordDao
 
@@ -28,7 +28,11 @@ internal abstract class CaptureRecordRoomDatabase : RoomDatabase() {
                     context.applicationContext,
                     CaptureRecordRoomDatabase::class.java,
                     "dzlog_capture_records.db",
-                ).build().also { instance = it }
+                ).addMigrations(object : androidx.room.migration.Migration(1, 2) {
+                    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                        db.execSQL("ALTER TABLE capture_records ADD COLUMN autoCounter INTEGER")
+                    }
+                }).build().also { instance = it }
             }
     }
 }

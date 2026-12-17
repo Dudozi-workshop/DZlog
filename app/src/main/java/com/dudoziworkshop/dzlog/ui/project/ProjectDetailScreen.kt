@@ -47,9 +47,11 @@ internal fun ProjectDetailScreen(
     project: CaptureProject,
     summary: ProjectCaptureSummary,
     selected: Boolean,
+    work: Boolean,
+    onWorkChange: (Boolean) -> Unit,
     onBack: () -> Unit,
     onContinue: () -> Unit,
-    onShowAll: () -> Unit,
+    onShowAll: (String?) -> Unit,
     onRename: (String) -> Unit,
     onComplete: () -> Unit,
     onReopen: () -> Unit,
@@ -70,7 +72,7 @@ internal fun ProjectDetailScreen(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "프로젝트 목록")
             }
-            Text("프로젝트 상세", style = DDZTypography.ScreenTitle,
+            Text(project.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = DDZTypography.ScreenTitle,
                 color = DDZColor.TextPrimary, modifier = Modifier.weight(1f))
             Box {
                 IconButton(onClick = { menuOpen = true }) {
@@ -99,54 +101,53 @@ internal fun ProjectDetailScreen(
                 }
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(project.title, style = DDZTypography.ScreenTitle,
-                color = DDZColor.TextPrimary, maxLines = 2,
-                overflow = TextOverflow.Ellipsis)
-            Text(
-                if (project.isActive) "진행 중" else "완료",
-                color = DDZColor.SelectedDark, style = DDZTypography.Caption,
-            )
-            if (selected) Text("현재 촬영 대상으로 선택됨",
-                color = DDZColor.PrimaryDark, style = DDZTypography.Secondary)
-            Text(summary.captureCount.toString() + "회 촬영",
-                style = DDZTypography.SectionTitle, color = DDZColor.TextPrimary)
-            Text(
-                "최근 촬영 · " + (summary.lastCapturedAtMillis?.let(::formatProjectDate) ?: "없음"),
-                color = DDZColor.TextSecondary, style = DDZTypography.Secondary,
-            )
-        }
-        Text("최근 사진", style = DDZTypography.SectionTitle, color = DDZColor.TextPrimary)
-        if (summary.recentPhotos.isEmpty()) {
-            Text("아직 촬영한 사진이 없습니다.", style = DDZTypography.Secondary,
-                color = DDZColor.TextSecondary)
-        } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                summary.recentPhotos.forEach { photo ->
-                    AsyncImage(
-                        model = photo.uri,
-                        contentDescription = photo.displayName,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.weight(1f).aspectRatio(1f)
-                            .background(DDZColor.SurfaceSoft, RoundedCornerShape(10.dp)),
-                    )
-                }
-                repeat(3 - summary.recentPhotos.size) {
-                    Spacer(Modifier.weight(1f))
-                }
+        Text("총 ${summary.captureCount}장 · ${summary.work.size}개 작업 · " +
+            (if (project.isActive) "진행 중" else "완료") + (if (selected) " · 현재 선택" else ""),
+            style = DDZTypography.Secondary, color = DDZColor.TextSecondary)
+        androidx.compose.material3.TabRow(selectedTabIndex = if (work) 1 else 0) {
+            listOf("사진", "작업 현황").forEachIndexed { index, title ->
+                androidx.compose.material3.Tab(selected = work == (index == 1),
+                    onClick = { onWorkChange(index == 1) },
+                    selectedContentColor = DDZColor.PrimaryDark,
+                    unselectedContentColor = DDZColor.TextSecondary,
+                    text = { Text(title) })
             }
         }
-        Spacer(Modifier.weight(1f))
-        if (project.isActive) {
-            DDZButton("이어서 촬영", onClick = onContinue,
-                modifier = Modifier.fillMaxWidth())
+        if (work) {
+            ProjectWorkList(summary.work, onShowAll)
         } else {
-            DDZButton("프로젝트 재개", onClick = onReopen,
-                modifier = Modifier.fillMaxWidth())
+            Text("최근 사진", style = DDZTypography.SectionTitle, color = DDZColor.TextPrimary)
+            if (summary.recentPhotos.isEmpty()) {
+                Text("아직 촬영한 사진이 없습니다.", style = DDZTypography.Secondary,
+                    color = DDZColor.TextSecondary)
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    summary.recentPhotos.forEach { photo ->
+                        AsyncImage(
+                            model = photo.uri,
+                            contentDescription = photo.displayName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.weight(1f).aspectRatio(1f)
+                                .background(DDZColor.SurfaceSoft, RoundedCornerShape(10.dp)),
+                        )
+                    }
+                    repeat(3 - summary.recentPhotos.size) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            if (project.isActive) {
+                DDZButton("이어서 촬영", onClick = onContinue,
+                    modifier = Modifier.fillMaxWidth())
+            } else {
+                DDZButton("프로젝트 재개", onClick = onReopen,
+                    modifier = Modifier.fillMaxWidth())
+            }
+            DDZButton("전체 사진 보기", onClick = { onShowAll(null) },
+                style = DDZButtonStyle.Secondary,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp))
         }
-        DDZButton("전체 사진 보기", onClick = onShowAll,
-            style = DDZButtonStyle.Secondary,
-            modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp))
     }
     if (showRename) ProjectNameDialog(
         title = "프로젝트 이름 변경",

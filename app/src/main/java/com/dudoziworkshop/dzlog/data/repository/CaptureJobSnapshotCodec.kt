@@ -26,6 +26,8 @@ internal data class CaptureJobSnapshot(
     val templateId: String? = null,
     /** Immutable project association captured when the shutter is reserved. */
     val projectId: String? = null,
+    val day: String? = null,
+    val followPhrase: Boolean = false,
 )
 
 /** Private on-disk format; reject unknown schemas rather than silently losing a setting. */
@@ -78,6 +80,8 @@ internal object CaptureJobSnapshotCodec {
             .put("usableBottomRatio", r.usableBottomRatio.toDouble())
             .put("template", r.tableTemplate.toJsonString())
             .put("templateId", job.templateId ?: JSONObject.NULL)
+            .put("day", job.day ?: JSONObject.NULL)
+            .put("followPhrase", job.followPhrase)
             .put("projectId", job.projectId ?: JSONObject.NULL)
             .put("resolvedCells", cells)
             .put("watermarkCells", watermarks)
@@ -162,6 +166,8 @@ internal object CaptureJobSnapshotCodec {
             templateId = data.optString("templateId").takeIf {
                 it.isNotBlank() && it != "null"
             },
+            day = data.optString("day").takeUnless { it.isBlank() || it == "null" },
+            followPhrase = data.optBoolean("followPhrase", false),
             projectId = data.optString("projectId").takeIf {
                 it.isNotBlank() && it != "null"
             },
