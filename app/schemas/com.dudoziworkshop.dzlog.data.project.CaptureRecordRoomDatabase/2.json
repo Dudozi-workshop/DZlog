@@ -1,0 +1,111 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 2,
+    "identityHash": "5e0af464c943824ce7c8cdfed08d6ed4",
+    "entities": [
+      {
+        "tableName": "capture_records",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`captureId` TEXT NOT NULL, `projectId` TEXT, `templateId` TEXT, `capturedAtMillis` INTEGER NOT NULL, `originalUri` TEXT, `resultUri` TEXT, `originalRelativePath` TEXT, `resultRelativePath` TEXT, `autoCounter` INTEGER, PRIMARY KEY(`captureId`))",
+        "fields": [
+          {
+            "fieldPath": "captureId",
+            "columnName": "captureId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "projectId",
+            "columnName": "projectId",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "templateId",
+            "columnName": "templateId",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "capturedAtMillis",
+            "columnName": "capturedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "originalUri",
+            "columnName": "originalUri",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "resultUri",
+            "columnName": "resultUri",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "originalRelativePath",
+            "columnName": "originalRelativePath",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "resultRelativePath",
+            "columnName": "resultRelativePath",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "autoCounter",
+            "columnName": "autoCounter",
+            "affinity": "INTEGER",
+            "notNull": false
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "captureId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_capture_records_projectId_capturedAtMillis",
+            "unique": false,
+            "columnNames": [
+              "projectId",
+              "capturedAtMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_capture_records_projectId_capturedAtMillis` ON `${TABLE_NAME}` (`projectId`, `capturedAtMillis`)"
+          },
+          {
+            "name": "index_capture_records_originalUri",
+            "unique": true,
+            "columnNames": [
+              "originalUri"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_capture_records_originalUri` ON `${TABLE_NAME}` (`originalUri`)"
+          },
+          {
+            "name": "index_capture_records_resultUri",
+            "unique": true,
+            "columnNames": [
+              "resultUri"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_capture_records_resultUri` ON `${TABLE_NAME}` (`resultUri`)"
+          }
+        ],
+        "foreignKeys": []
+      }
+    ],
+    "views": [],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '5e0af464c943824ce7c8cdfed08d6ed4')"
+    ]
+  }
+}

@@ -22,17 +22,19 @@ internal abstract class CaptureRecordRoomDatabase : RoomDatabase() {
     companion object {
         @Volatile private var instance: CaptureRecordRoomDatabase? = null
 
+        val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE capture_records ADD COLUMN autoCounter INTEGER")
+            }
+        }
+
         fun get(context: Context): CaptureRecordRoomDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     CaptureRecordRoomDatabase::class.java,
                     "dzlog_capture_records.db",
-                ).addMigrations(object : androidx.room.migration.Migration(1, 2) {
-                    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
-                        db.execSQL("ALTER TABLE capture_records ADD COLUMN autoCounter INTEGER")
-                    }
-                }).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
             }
     }
 }

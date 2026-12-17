@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProjectWorkTest {
+    @Test fun dayChangesAtLocalMidnight() {
+        val midnight = java.util.GregorianCalendar(2026, java.util.Calendar.DECEMBER, 18).timeInMillis
+        assertEquals("2026.12.17", shutterDay(midnight - 1))
+        assertEquals("2026.12.18", shutterDay(midnight))
+    }
+
     @Test fun counterProofAndCollisionSuffix() {
         val shots = listOf(
             WorkShot("a", "드래퍼_700_001.jpg", 2, 1),
