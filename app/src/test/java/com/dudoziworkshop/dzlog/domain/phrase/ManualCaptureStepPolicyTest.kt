@@ -89,15 +89,14 @@ class ManualCaptureStepPolicyTest {
         assertEquals(true, ManualCaptureStepPolicy.canStepBack(3, -1))
     }
 
-    private fun filenameCell(template: TableTemplateState) =
-        ManualCaptureStepPolicy.filenamePhraseCell(template.fileNameSlotDrafts, TableResolver().plan(
+    private fun phraseNumber(template: TableTemplateState): Int? {
+        val cells = TableResolver().plan(
             template.cells, Date(0), TableResolver.Config(0, "yyyyMMdd", "HHmm"),
             selectedPhraseTextByCellId = PhraseResolver.resolveSelectedTextByCellId(template.cells, template.phraseSets, 1),
             phraseSets = template.phraseSets,
-        ).resolvedCells)
-
-    private fun previewCounter(stored: Int, offset: Int, source: TableTemplateState, target: TableTemplateState) =
-        ManualCaptureStepPolicy.previewNextCounter(stored, offset, filenameCell(source), filenameCell(target))
+        ).resolvedCells
+        return ManualCaptureStepPolicy.phraseShotNumber(template, cells)
+    }
 
     @Test fun formatSlotFollowsFirstNonblankCellEvenWhenItsModeChangesAcrossAStep() {
         val source = template.copy(
@@ -107,12 +106,8 @@ class ManualCaptureStepPolicyTest {
             fileNameSlotDrafts = listOf(TableEditorSlotDraft("FORMAT", "phrase", formatType = "ROTATING_TEXT")),
         )
         val target = ManualCaptureStepPolicy.offsetTemplate(source, 1)
-        assertEquals("b", filenameCell(source)?.id)
-        assertEquals(false, ManualCaptureStepPolicy.canNavigatePhrase(filenameCell(source)))
-        assertEquals("a", filenameCell(target)?.id)
-        assertEquals(true, ManualCaptureStepPolicy.canNavigatePhrase(filenameCell(target)))
-        assertEquals(1, previewCounter(7, 1, source, target))
-        assertEquals(6, previewCounter(7, -1, target, source))
+        assertEquals(null, phraseNumber(source))
+        assertEquals(1, phraseNumber(target))
     }
 
     @Test fun perPhraseCounterRestartsAtEachBoundary() {
@@ -122,16 +117,13 @@ class ManualCaptureStepPolicyTest {
             fileNameSlotDrafts = listOf(TableEditorSlotDraft("CELL", "A", cellId = "a")),
         )
         val actual = (0..6).map { offset ->
-            previewCounter(1, offset, source,
-                ManualCaptureStepPolicy.offsetTemplate(source, offset))
+            phraseNumber(ManualCaptureStepPolicy.offsetTemplate(source, offset))
         }
         assertEquals(listOf(1, 2, 1, 2, 1, 2, 1), actual)
-        assertEquals(2, previewCounter(1, -1, source,
-            ManualCaptureStepPolicy.offsetTemplate(source, -1)))
+        assertEquals(2, phraseNumber(ManualCaptureStepPolicy.offsetTemplate(source, -1)))
         val continuous = source.copy(phraseSets = source.phraseSets.map {
             it.copy(counterProgressMode = RotatingCounterProgressMode.CONTINUOUS)
         })
-        assertEquals(3, previewCounter(1, 2, continuous,
-            ManualCaptureStepPolicy.offsetTemplate(continuous, 2)))
+        assertEquals(null, phraseNumber(ManualCaptureStepPolicy.offsetTemplate(continuous, 2)))
     }
 }

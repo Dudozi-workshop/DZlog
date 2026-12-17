@@ -13,15 +13,18 @@ object CellPhraseProgressPolicy {
         (set.itemEveryOverrides.getOrNull(index) ?: cell.everyOverride ?: set.defaultEvery)
             .coerceAtLeast(1)
 
-    fun captureUpdates(cells: List<TableCellState>, sets: List<RotatingPhraseSet>): Map<String, CellPhraseProgress> {
-        val setsById = sets.associateBy { it.id }
-        return cells.filter { cell ->
+    fun rotatingRoots(cells: List<TableCellState>): List<TableCellState> =
+        cells.filter { cell ->
             cell.dataType == TableCellDataType.ROTATING_TEXT && cells.none { root ->
                 root.cellId != cell.cellId &&
                     cell.rowIndex in root.rowIndex until (root.rowIndex + root.rowSpan) &&
                     cell.colIndex in root.colIndex until (root.colIndex + root.colSpan)
             }
-        }.mapNotNull { cell ->
+        }
+
+    fun captureUpdates(cells: List<TableCellState>, sets: List<RotatingPhraseSet>): Map<String, CellPhraseProgress> {
+        val setsById = sets.associateBy { it.id }
+        return rotatingRoots(cells).mapNotNull { cell ->
             setsById[cell.phraseSetId]?.takeIf { it.items.isNotEmpty() }?.let { set ->
                 cell.cellId to afterSuccessfulCapture(cell, set)
             }

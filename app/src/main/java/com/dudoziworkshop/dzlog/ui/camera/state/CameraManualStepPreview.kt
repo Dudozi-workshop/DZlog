@@ -25,13 +25,14 @@ internal fun computeCameraManualStepPreview(
     includeFilenameInCounterScope: Boolean,
     saveMode: SaveMode,
     tableResolver: TableResolver,
+    followPhraseAfterCapture: Boolean = false,
 ): CameraDerivedState {
-    if (offset == 0) return base
+    if (offset == 0 && !followPhraseAfterCapture) return base
     val storedNext = base.displayCounter ?: return base
     val adjustedTemplate = ManualCaptureStepPolicy.offsetTemplate(template, offset)
     // Compute the prospective filename/path scope independently. A phrase can
     // itself be part of a scope key, and must not mutate the real counter read.
-    val scope = computeCameraDerivedState(
+    val scope = if (offset == 0) base.captureScopeState else computeCameraDerivedState(
         tableTemplateState = adjustedTemplate,
         now = now,
         counterDigits = counterDigits,
@@ -43,6 +44,9 @@ internal fun computeCameraManualStepPreview(
         syncedRequest = null,
         tableResolver = tableResolver,
     ).captureScopeState
+    val counter = ManualCaptureStepPolicy.phraseShotNumber(adjustedTemplate, scope.plan.resolvedCells)
+        ?: ManualCaptureStepPolicy.adjustNextCounter(storedNext, offset)
+    if (offset == 0 && counter == storedNext) return base
     val request = CounterRequestResolver.fromCamera(
         saveMode = saveMode,
         relativePathKey = scope.counterScope.relativePathKey,
@@ -59,11 +63,7 @@ internal fun computeCameraManualStepPreview(
         includePathInCounterScope = includePathInCounterScope,
         includeFilenameInCounterScope = includeFilenameInCounterScope,
         saveMode = saveMode,
-        syncedNextCounter = ManualCaptureStepPolicy.previewNextCounter(
-            storedNext, offset,
-            ManualCaptureStepPolicy.filenamePhraseCell(template.fileNameSlotDrafts, base.captureScopeState.plan.resolvedCells),
-            ManualCaptureStepPolicy.filenamePhraseCell(adjustedTemplate.fileNameSlotDrafts, scope.plan.resolvedCells),
-        ),
+        syncedNextCounter = counter,
         syncedRequest = request,
         tableResolver = tableResolver,
     )

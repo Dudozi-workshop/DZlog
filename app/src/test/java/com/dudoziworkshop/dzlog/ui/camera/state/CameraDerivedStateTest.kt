@@ -1,6 +1,7 @@
 package com.dudoziworkshop.dzlog.ui.camera.state
 
 import com.dudoziworkshop.dzlog.domain.model.*
+import com.dudoziworkshop.dzlog.domain.table.applyPatch
 import com.dudoziworkshop.dzlog.domain.table.TableResolver
 import com.dudoziworkshop.dzlog.feature.counter.core.CounterRequest
 import com.dudoziworkshop.dzlog.feature.counter.core.CounterRequestResolver
@@ -75,6 +76,55 @@ class CameraDerivedStateTest {
         assertEquals("A_104.jpg", base.topDisplayName)
         assertEquals(0, shifted.finalCapturePreview!!.tablePatch.phraseProgressByCellId["phrase-1"]?.index)
         assertEquals(0, phrases.cells.single().phraseIndex)
+    }
+
+    @Test fun manualStepsAndReservedShotsFollowPhraseInFilenameFolderOrTable() {
+        val cell = TableCellState(0, 0, cellId = "phrase", dataType = TableCellDataType.ROTATING_TEXT, phraseSetId = "p")
+        val phrases = template.copy(cells = listOf(cell),
+            phraseSets = listOf(RotatingPhraseSet("p", "시료", listOf("아", "오", "이"), defaultEvery = 2)))
+        val slot = TableEditorSlotDraft("CELL", "문구", cellId = cell.cellId)
+        fun preview(t: TableTemplateState, offset: Int, follow: Boolean = false) =
+            computeCameraManualStepPreview(state(t, request = request(t), next = 7), t, offset, now,
+                0, 1, true, true, SaveMode.BOTH, TableResolver(), follow).finalCapturePreview!!
+        for (t in listOf(phrases, phrases.copy(pathSlotDrafts = listOf(slot)), phrases.copy(fileNameSlotDrafts = listOf(slot)))) {
+            val reversed = preview(t.copy(cells = listOf(cell.copy(phraseIndex = 1))), -1)
+            assertEquals("아", reversed.resolvedCells.single().resolvedText)
+            assertEquals(2, reversed.usedCounter)
+            val shot = preview(t, 2)
+            assertEquals("오", shot.resolvedCells.single().resolvedText)
+            assertEquals(1, shot.usedCounter)
+            assertTrue(shot.displayName.endsWith("_1.jpg"))
+            if (t.pathSlotDrafts == listOf(slot)) assertEquals("Pictures/DZlog/오/", shot.relativePathPreview)
+            if (t.fileNameSlotDrafts == listOf(slot)) assertEquals("오_1.jpg", shot.displayName)
+            val after = t.applyPatch(shot.tablePatch)
+            val second = preview(after, 0, follow = true)
+            assertEquals("오", second.resolvedCells.single().resolvedText)
+            assertEquals(2, second.usedCounter)
+            val third = preview(after.applyPatch(second.tablePatch), 0, follow = true)
+            assertEquals("이", third.resolvedCells.single().resolvedText)
+            assertEquals(1, third.usedCounter)
+            assertEquals(1, preview(t, 6).usedCounter)
+            assertEquals(2, preview(t, -1).usedCounter)
+            assertEquals(7, preview(t, 0).usedCounter)
+        }
+    }
+
+    @Test fun secondPhraseBoundaryAlsoRestartsCounterAndContinuousModeKeepsCounting() {
+        val slow = TableCellState(0, 0, cellId = "slow", dataType = TableCellDataType.ROTATING_TEXT, phraseSetId = "slow")
+        val fast = slow.copy(colIndex = 1, cellId = "fast", phraseSetId = "fast")
+        val t = template.copy(cols = 2, cells = listOf(slow, fast),
+            phraseSets = listOf(RotatingPhraseSet("slow", "", listOf("X", "Y"), defaultEvery = 4),
+                RotatingPhraseSet("fast", "", listOf("아", "오", "이"), defaultEvery = 2)),
+            fileNameSlotDrafts = listOf(slow, fast).map { TableEditorSlotDraft("CELL", "문구", cellId = it.cellId) })
+        fun name(t: TableTemplateState, offset: Int) = computeCameraManualStepPreview(
+            state(t, request = request(t), next = 1), t, offset, now, 0, 1, true, true, SaveMode.BOTH, TableResolver()
+        ).topDisplayName
+        assertEquals("X_오_1.jpg", name(t, 2))
+        assertEquals("X_아_2.jpg", name(t, 1))
+        val continuous = t.copy(phraseSets = t.phraseSets.map {
+            it.copy(counterProgressMode = RotatingCounterProgressMode.CONTINUOUS)
+        })
+        assertEquals("X_오_3.jpg", name(continuous, 2))
     }
 
     @Test fun matchingReadEnablesFinalNameAndCounter() {
