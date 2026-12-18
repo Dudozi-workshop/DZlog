@@ -27,8 +27,8 @@ extensions.configure<ApplicationExtension> {
         applicationId = "com.dudoziworkshop.dzlog"
         minSdk = 24
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.0.0"
+        versionCode = 7
+        versionName = "1.0.3"
         manifestPlaceholders["dzlogAppLabel"] = "@string/app_name"
     }
 
