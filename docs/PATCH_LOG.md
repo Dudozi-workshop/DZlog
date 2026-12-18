@@ -17,6 +17,7 @@
 
 | 병합일 (KST) | PR | 영역 | 변경 전 → 변경 후 | 병합 커밋 |
 | --- | --- | --- | --- | --- |
+| 12.18 13:14 | [#125](https://github.com/Dudozi-workshop/DZlog/pull/125) | 촬영·프로젝트 | 일반 촬영을 날짜별로 자동 분류하고 진행 위치를 복원하며, 작업 현황에서 파일명별 수량과 사진을 조회할 수 있도록 개선 | [1f5cc76](https://github.com/Dudozi-workshop/DZlog/commit/1f5cc7645a50b81ca2de4cfcfc6a6edfb449fd3d) |
 | 12.05 18:47 | [#124](https://github.com/Dudozi-workshop/DZlog/pull/124) | 순환문구·촬영 번호 | 플로팅 버튼으로 문구 경계를 넘을 때 실제 파일명에 쓰이는 셀의 번호 규칙을 적용 | [5934f5f](https://github.com/Dudozi-workshop/DZlog/commit/5934f5f93d969e41f99a2ce49b670d2cbc43c692) |
 | 12.05 18:40 | [#122](https://github.com/Dudozi-workshop/DZlog/pull/122) | 갤러리 | 사진·폴더 다중선택, 일괄 이동·이름 변경과 충돌 미리보기 추가 | [ed88d4c](https://github.com/Dudozi-workshop/DZlog/commit/ed88d4c626dcd9b526cfe6197dc37a18b287486d) |
 | 12.05 18:40 | [#121](https://github.com/Dudozi-workshop/DZlog/pull/121) | 카메라 노출 | 자동초점 상태에서 촬영 화면 전체의 노출 보정값을 설정하고 재초점 시 유지 | [ed48349](https://github.com/Dudozi-workshop/DZlog/commit/ed4834964ef477bfaebd212c0772d8f9f74f0ddc) |
