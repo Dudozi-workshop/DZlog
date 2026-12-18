@@ -51,6 +51,7 @@ import com.dudoziworkshop.dzlog.ui.common.DDZButtonStyle
 import com.dudoziworkshop.dzlog.ui.common.DDZIconButton
 import com.dudoziworkshop.dzlog.ui.common.dzScreen
 import com.dudoziworkshop.dzlog.ui.common.rememberThreeButtonNavEquivalentBottomPadding
+import com.dudoziworkshop.dzlog.ui.project.automaticCaptureLabel
 import com.dudoziworkshop.dzlog.ui.theme.DDZColor
 import com.dudoziworkshop.dzlog.ui.theme.DDZTypography
 
@@ -175,7 +176,7 @@ fun HomeScreen(
                                     color = DDZColor.TextSecondary,
                                 )
                                 Text(
-                                    text = activeProjectName ?: "일반 촬영",
+                                    text = activeProjectName ?: automaticCaptureLabel(),
                                     style = DDZTypography.SettingLabel,
                                     color = DDZColor.TextPrimary,
                                     maxLines = 1,

@@ -39,6 +39,11 @@ internal class CapturePendingProjection {
         private set
 
     @Synchronized
+    fun restoreFollow(follow: Boolean) {
+        if (pending.isEmpty()) followsPhraseCounter = follow
+    }
+
+    @Synchronized
     fun resetPhraseCounter() {
         followsPhraseCounter = false
     }

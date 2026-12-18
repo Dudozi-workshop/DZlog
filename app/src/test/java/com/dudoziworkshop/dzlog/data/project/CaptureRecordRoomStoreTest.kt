@@ -44,6 +44,43 @@ class CaptureRecordRoomStoreTest {
             originalRelativePath = "Pictures/DZlog/$id/original/",
         ))
 
+    @Test fun v1RecordsKeepTheirMembershipAndUnknownCounter() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "capture-migration-test.db"
+        context.deleteDatabase(name)
+        try {
+            context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { old ->
+                old.execSQL("""CREATE TABLE capture_records (
+                    captureId TEXT NOT NULL PRIMARY KEY, projectId TEXT, templateId TEXT,
+                    capturedAtMillis INTEGER NOT NULL, originalUri TEXT, resultUri TEXT,
+                    originalRelativePath TEXT, resultRelativePath TEXT)""")
+                old.execSQL("CREATE INDEX index_capture_records_projectId_capturedAtMillis " +
+                    "ON capture_records(projectId,capturedAtMillis)")
+                for (column in listOf("originalUri", "resultUri")) {
+                    old.execSQL("CREATE UNIQUE INDEX index_capture_records_$column ON capture_records($column)")
+                }
+                old.execSQL("INSERT INTO capture_records VALUES " +
+                    "('legacy','A','T',1,NULL,'content://photos/legacy',NULL,NULL)")
+                old.version = 1
+            }
+            val upgraded = Room.databaseBuilder(context, CaptureRecordRoomDatabase::class.java, name)
+                .addMigrations(CaptureRecordRoomDatabase.MIGRATION_1_2).build()
+            try {
+                    val migrated = CaptureRecordRoomStore(upgraded)
+                    val original = migrated.forProject("A").single()
+                    assertEquals("content://photos/legacy", original.resultUri)
+                    assertNull(original.autoCounter)
+                    val fresh = record("new").copy(autoCounter = 7)
+                    assertTrue(migrated.appendCommitted(fresh))
+                    assertEquals(fresh, migrated.findById("new"))
+            } finally {
+                upgraded.close()
+                }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
     @Test fun ordinaryAndProjectRecordsPersistIndependently() = runBlocking {
         val normal = record("normal", project = null)
         val a = record("a", project = "A")

@@ -171,6 +171,7 @@ internal fun handleCaptureClick(
                         counterStream = streamKey,
                         templateId = templateId,
                         projectId = projectId,
+                        followPhrase = followPhraseAfterCapture,
                     )
                 },
             )

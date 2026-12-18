@@ -26,6 +26,7 @@ internal data class CaptureRecordEntity(
     val resultUri: String?,
     val originalRelativePath: String?,
     val resultRelativePath: String?,
+    val autoCounter: Int? = null,
 ) {
     fun toDomain(): CaptureRecord = CaptureRecord(
         captureId = captureId,
@@ -36,6 +37,7 @@ internal data class CaptureRecordEntity(
         resultUri = resultUri,
         originalRelativePath = originalRelativePath,
         resultRelativePath = resultRelativePath,
+        autoCounter = autoCounter,
     )
 
     companion object {
@@ -48,6 +50,7 @@ internal data class CaptureRecordEntity(
             resultUri = record.resultUri,
             originalRelativePath = record.originalRelativePath,
             resultRelativePath = record.resultRelativePath,
+            autoCounter = record.autoCounter,
         )
     }
 }

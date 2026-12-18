@@ -46,6 +46,7 @@ import com.dudoziworkshop.dzlog.feature.help.ui.tutorialTarget
 import com.dudoziworkshop.dzlog.ui.common.DDZButton
 import com.dudoziworkshop.dzlog.ui.common.DDZButtonStyle
 import com.dudoziworkshop.dzlog.ui.common.NextCaptureInfoFields
+import com.dudoziworkshop.dzlog.ui.project.automaticCaptureLabel
 import com.dudoziworkshop.dzlog.ui.theme.DDZColor
 import com.dudoziworkshop.dzlog.ui.theme.DDZTypography
 
@@ -65,7 +66,7 @@ internal fun CameraNextCaptureInfoPopup(
     onOpenTemplateSelection: () -> Unit,
     onOpenTableEditor: () -> Unit = {},
 ) {
-    val projectName = projects.firstOrNull { it.id == selectedProjectId }?.title ?: "일반 촬영"
+    val projectName = projects.firstOrNull { it.id == selectedProjectId }?.title ?: automaticCaptureLabel()
     val templateName = templates.firstOrNull { it.id == selectedTemplateId }?.name ?: "선택된 템플릿 없음"
 
     BackHandler(onBack = onDismiss)

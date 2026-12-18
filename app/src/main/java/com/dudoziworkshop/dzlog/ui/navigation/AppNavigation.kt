@@ -101,6 +101,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 private const val BACK_PRESS_EXIT_INTERVAL_MS = 1_500L
@@ -198,8 +199,10 @@ fun AppRoot(startOnCamera: Boolean = false) {
     val projectCaptureRead: ProjectCaptureReadViewModel = viewModel()
     var showProjectPicker by remember { mutableStateOf(false) }
     var openProjectListWithCreate by remember { mutableStateOf(false) }
+    var showProjectWork by rememberSaveable { mutableStateOf(false) }
     var projectDetailsId by rememberSaveable { mutableStateOf<String?>(null) }
     var projectPendingMediaDeletionId by rememberSaveable { mutableStateOf<String?>(null) }
+    var workFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var viewedProjectResultsId by rememberSaveable { mutableStateOf<String?>(null) }
     var projectSummaries by remember {
         mutableStateOf<Map<String, ProjectCaptureSummary>>(emptyMap())
@@ -724,7 +727,13 @@ fun AppRoot(startOnCamera: Boolean = false) {
         else AppScreen.HOME
 
     fun openQuickResults() {
-        viewedProjectResultsId = captureProjectRegistry?.activeId
+        workFilter = null
+        val registry = captureProjectRegistry
+        val day = com.dudoziworkshop.dzlog.domain.project.shutterDay(System.currentTimeMillis())
+        viewedProjectResultsId = registry?.activeId ?: registry?.projects?.firstOrNull {
+            it.isActive && it.id.startsWith("daily:$day:")
+        }?.id
+        quickResultsCaptures = emptyList()
         albumEntryScreen = AppScreen.CAMERA
         navigateTo(AppScreen.QUICK_RESULTS)
     }
@@ -736,6 +745,7 @@ fun AppRoot(startOnCamera: Boolean = false) {
             AppScreen.ALBUM_FOLDER -> AppScreen.ALBUM_FOLDER
             else -> AppScreen.CAMERA
         }
+        workFilter = null
         viewedProjectResultsId = null
     }
 
@@ -777,13 +787,18 @@ fun AppRoot(startOnCamera: Boolean = false) {
         return true
     }
 
-    LaunchedEffect(screen, captureProjectRegistry) {
+    LaunchedEffect(screen, captureProjectRegistry, projectDetailsId) {
         if (screen != AppScreen.PROJECT_LIST && screen != AppScreen.PROJECT_DETAIL) {
             return@LaunchedEffect
         }
         val registry = captureProjectRegistry ?: return@LaunchedEffect
         try {
-            projectSummaries = projectCaptureRead.readSummaries(registry)
+            val detail = projectDetailsId.takeIf { screen == AppScreen.PROJECT_DETAIL }
+            if (detail == null) projectSummaries = projectCaptureRead.readSummaries(registry)
+            else projectCaptureRead.detailChanges(detail).collectLatest {
+                kotlinx.coroutines.delay(120)
+                projectSummaries = projectSummaries + projectCaptureRead.readSummaries(registry, detail)
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -800,7 +815,7 @@ fun AppRoot(startOnCamera: Boolean = false) {
             try {
                 val result = projectCaptureRead.readProject(registry, viewedId)
                 quickResultsPhotos = result.photos
-                quickResultsCaptures = result.captures
+                quickResultsCaptures = result.filtered(workFilter)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -1044,6 +1059,7 @@ fun AppRoot(startOnCamera: Boolean = false) {
                             } else {
                                 // Keep the normal create/manage workflow as a fallback.
                                 projectSelectionFromCamera = false
+                                showProjectWork = false
                                 projectDetailsId = projectId
                                 navigateTo(AppScreen.PROJECT_DETAIL)
                             }
@@ -1056,6 +1072,7 @@ fun AppRoot(startOnCamera: Boolean = false) {
                     }
                 },
                 onOpenProject = { id ->
+                    showProjectWork = false
                     projectDetailsId = id
                     navigateTo(AppScreen.PROJECT_DETAIL)
                 },
@@ -1066,6 +1083,8 @@ fun AppRoot(startOnCamera: Boolean = false) {
                     LaunchedEffect(Unit) { screen = AppScreen.PROJECT_LIST }
                 } else ProjectDetailScreen(
                     project = project,
+                    work = showProjectWork,
+                    onWorkChange = { showProjectWork = it },
                     summary = projectSummaries[project.id] ?: ProjectCaptureSummary(),
                     selected = captureProjectRegistry?.activeId == project.id,
                     onBack = { screen = AppScreen.PROJECT_LIST },
@@ -1083,7 +1102,9 @@ fun AppRoot(startOnCamera: Boolean = false) {
                             }
                         }
                     },
-                    onShowAll = {
+                    onShowAll = { group ->
+                        workFilter = group
+                        quickResultsCaptures = emptyList()
                         viewedProjectResultsId = project.id
                         albumEntryScreen = AppScreen.PROJECT_DETAIL
                         navigateTo(AppScreen.QUICK_RESULTS)
@@ -1325,6 +1346,7 @@ fun AppRoot(startOnCamera: Boolean = false) {
                         if (albumFolderPath == GalleryFolderIndexPolicy.ROOT &&
                             captureProjectRegistry?.find(projectId) != null
                         ) {
+                            workFilter = null
                             viewedProjectResultsId = projectId
                             albumEntryScreen = AppScreen.ALBUM_FOLDER
                             returnToQuickResultsFromAlbum = false
@@ -1390,7 +1412,7 @@ fun AppRoot(startOnCamera: Boolean = false) {
                 quickResultsSaveableHolder.SaveableStateProvider("quick-results") {
                 QuickResultsScreen(
                     captures = quickResultsCaptures,
-                    viewScopeKey = viewedProjectResultsId?.let { "project:$it" } ?: "camera-session",
+                    viewScopeKey = viewedProjectResultsId?.let { "project:$it:$workFilter" } ?: "camera-session",
                     isProjectResults = viewedProjectResultsId != null,
                     returnToProjectDetail = albumEntryScreen == AppScreen.PROJECT_DETAIL,
                     returnToGallery = albumEntryScreen == AppScreen.ALBUM_FOLDER,
@@ -1557,7 +1579,7 @@ fun AppRoot(startOnCamera: Boolean = false) {
                                         val registry = captureProjectRegistry
                                             ?: error("프로젝트 목록을 확인할 수 없습니다.")
                                         val snapshot = projectCaptureRead.readProject(registry, viewedId)
-                                        snapshot.photos to snapshot.captures
+                                        snapshot.photos to snapshot.filtered(workFilter)
                                     } else {
                                         val photos = withContext(Dispatchers.IO) {
                                             DzlogMediaStoreReader(context.contentResolver)

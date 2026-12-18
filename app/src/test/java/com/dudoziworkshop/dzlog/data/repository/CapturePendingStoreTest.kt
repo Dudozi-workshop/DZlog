@@ -49,6 +49,22 @@ class CapturePendingStoreTest {
         )
     }
 
+    @Test fun stepMemoryIsScopedAndSurvivesRecreation() {
+        val template = defaultTableTemplateState()
+        CameraStepMemory(context).save(null, "memory-test", template, -1, true)
+        val restored = CameraStepMemory(context)
+        assertEquals(CameraStepMemory.Position(-1, true), restored.read(null, "memory-test", template))
+        assertEquals(CameraStepMemory.Position(), restored.read("project", "memory-test", template))
+        assertEquals(CameraStepMemory.Position(), restored.read(null, "another", template))
+    }
+
+    @Test fun dayAndFollowSurviveJournalRoundTrip() {
+        val input = snapshot(1).copy(day = "2026.12.17", followPhrase = true)
+        val restored = CaptureJobSnapshotCodec.decode(CaptureJobSnapshotCodec.encode(input))
+        assertEquals(input.day, restored.day)
+        assertTrue(restored.followPhrase)
+    }
+
     @Test fun reservationAndStagedJpegSurviveReopening() {
         val scope = CaptureReservationScope("Pictures/DZlog/Test/", "T1_")
         val store = CapturePendingStore(context)

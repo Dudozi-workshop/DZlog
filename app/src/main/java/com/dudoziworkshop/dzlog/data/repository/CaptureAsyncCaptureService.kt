@@ -29,6 +29,7 @@ internal class CaptureAsyncCaptureService(
     private val appContext = context.applicationContext
     /** Projection survives camera Composable recreation within this process. */
     internal val pendingProjection = CapturePendingProjection()
+    val steps = CameraStepMemory(appContext)
     private val stagingIds = mutableSetOf<String>()
     private val stagingLock = Any()
     private val mutableStateVersion = MutableStateFlow(0L)
@@ -36,6 +37,7 @@ internal class CaptureAsyncCaptureService(
     internal val stateVersion = mutableStateVersion.asStateFlow()
     private fun signalChange() { mutableStateVersion.update { it + 1 } }
     private val store = CapturePendingStore(appContext)
+    private val projects = com.dudoziworkshop.dzlog.data.project.CaptureProjectStore(appContext)
     private val recordStore = CaptureRecordRoomStore(appContext)
     private val gateway = CaptureStagedCameraGateway(appContext, store, applicationScope)
     private val mutableEvents =
@@ -100,8 +102,16 @@ internal class CaptureAsyncCaptureService(
     }
 
     /** Store shutter-bound URI receipts before deleting the recovery journal. */
-    suspend fun persistCommittedCapture(receipt: CapturePendingStore.PendingCapture): Boolean =
-        recordStore.appendCommitted(CaptureRecordReceiptMapper.fromCompleted(receipt))
+    suspend fun persistCommittedCapture(receipt: CapturePendingStore.PendingCapture): Boolean {
+        val record = CaptureRecordReceiptMapper.fromCompleted(receipt)
+        val previous = recordStore.findById(record.captureId)
+        val target = record.projectId ?: if (previous != null) previous.projectId else
+            receipt.snapshot.day?.let { projects.ensureDay(it, record.capturedAtMillis, record.templateId) }
+        return recordStore.appendCommitted(record.copy(
+            projectId = target,
+            autoCounter = if (previous == null) receipt.reservation.counter else previous.autoCounter,
+        ))
+    }
 
     fun acknowledgeTemplateApplied(id: String) = store.acknowledgeTemplateApplied(id)
 

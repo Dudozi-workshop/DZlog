@@ -52,7 +52,10 @@ internal class CapturePendingStore(context: Context) {
         val pending = existing.map { doc -> reservationFrom(doc) }
         val counter = CaptureReservationPolicy.nextCounter(scope, seed, pending)
         val reservation = CaptureReservationPolicy.create(scope, counter)
-        val snapshot = snapshotForCounter(counter)
+        val requested = snapshotForCounter(counter)
+        val snapshot = if (requested.projectId != null) requested else requested.copy(
+            day = com.dudoziworkshop.dzlog.domain.project.shutterDay(reservation.createdAtMillis),
+        )
         require(snapshot.request.displayName.isNotBlank()) { "Capture filename must not be empty" }
         require(snapshot.request.relativePath.isNotBlank()) { "Capture destination must not be empty" }
         val doc = JSONObject()

@@ -1,6 +1,7 @@
 package com.dudoziworkshop.dzlog.ui.project
 
 import android.app.Application
+import com.dudoziworkshop.dzlog.domain.project.*
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
@@ -18,6 +19,10 @@ import com.dudoziworkshop.dzlog.domain.quickresults.QuickResultCapture
 import com.dudoziworkshop.dzlog.domain.quickresults.QuickResultPhoto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.withContext
 
 /** Shared read result for the Home preview and accumulated project results. */
@@ -26,11 +31,16 @@ internal data class ProjectCaptureReadResult(
     val captures: List<QuickResultCapture>,
     val photos: List<MediaImageItem>,
     val latestPhoto: MediaImageItem?,
-)
+    val groupByUri: Map<String, String>,
+) {
+    fun filtered(title: String?) = if (title == null) captures else
+        captures.filter { groupByUri[it.displayedPhoto.uri] == title }
+}
 
 /** One indexed project summary. Images are verified through a single MediaStore scan. */
 internal data class ProjectCaptureSummary(
     val captureCount: Int = 0,
+    val work: List<ProjectWork> = emptyList(),
     val lastCapturedAtMillis: Long? = null,
     val recentPhotos: List<MediaImageItem> = emptyList(),
 )
@@ -48,6 +58,20 @@ internal class ProjectCaptureReadViewModel(application: Application) : AndroidVi
 
     fun observeProject(projectId: String): Flow<List<CaptureRecord>> =
         records.observeProject(projectId)
+
+    fun detailChanges(projectId: String): Flow<Unit> {
+        val media = callbackFlow<Unit> {
+            val observer = object : android.database.ContentObserver(null) {
+                override fun onChange(selfChange: Boolean) { trySend(Unit) }
+            }
+            val resolver = context.contentResolver
+            resolver.registerContentObserver(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                true, observer)
+            trySend(Unit)
+            awaitClose { resolver.unregisterContentObserver(observer) }
+        }
+        return combine(observeProject(projectId).distinctUntilChanged(), media) { _, _ -> Unit }
+    }
 
     /** Only confirmed deleted MediaStore IDs, never a requested move. */
     suspend fun afterVerifiedMediaDeletion(deletedUris: Set<String>): Int =
@@ -89,6 +113,7 @@ internal class ProjectCaptureReadViewModel(application: Application) : AndroidVi
     /** One scan for the whole management list, not a scan per project row. */
     suspend fun readSummaries(
         registry: CaptureProjectRegistry,
+        detailId: String? = null,
     ): Map<String, ProjectCaptureSummary> = withContext(Dispatchers.IO) {
         val photos = DzlogMediaStoreReader(context.contentResolver)
             .loadImagesUnderPrefix("Pictures/DZlog/")
@@ -105,15 +130,17 @@ internal class ProjectCaptureReadViewModel(application: Application) : AndroidVi
         if (report.conflicts.isNotEmpty()) {
             Log.w("DZlogProjectRead", "Legacy media conflicts: ${report.conflicts.size}")
         }
-        registry.projects.associate { project ->
+        registry.projects.filter { detailId == null || it.id == detailId }.associate { project ->
             val visiblePhotos = reconcileIndexed(project.id, photos)
             val byUri = visiblePhotos.associateBy { it.uri.toString() }
-            val found = records.forProject(project.id).mapNotNull { record ->
+            val indexed = records.forProject(project.id)
+            val found = indexed.mapNotNull { record ->
                 val photo = record.resultUri?.let(byUri::get) ?: record.originalUri?.let(byUri::get)
                 photo?.let { record.capturedAtMillis to it }
             }
             project.id to ProjectCaptureSummary(
                 captureCount = found.size,
+                work = if (detailId != null) projectWork(workShots(indexed, byUri)) else emptyList(),
                 lastCapturedAtMillis = found.firstOrNull()?.first,
                 recentPhotos = found.take(3).map { it.second },
             )
@@ -162,9 +189,16 @@ internal class ProjectCaptureReadViewModel(application: Application) : AndroidVi
         )
         ProjectCaptureReadResult(
             visible = visible,
+            groupByUri = workShots(indexedRecords, byUri).associate { it.uri to it.groupName() },
             captures = captures,
             photos = visiblePhotos,
             latestPhoto = visible.latestUri?.let(byUri::get),
         )
     }
 }
+
+private fun workShots(records: List<CaptureRecord>, media: Map<String, MediaImageItem>) =
+    records.mapNotNull { record ->
+        val photo = record.resultUri?.let(media::get) ?: record.originalUri?.let(media::get)
+        photo?.let { WorkShot(it.uri.toString(), it.displayName, record.capturedAtMillis, record.autoCounter) }
+    }

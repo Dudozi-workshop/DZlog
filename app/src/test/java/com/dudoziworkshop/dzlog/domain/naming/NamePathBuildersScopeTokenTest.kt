@@ -39,7 +39,7 @@ class NamePathBuildersScopeTokenTest {
                 null,
             ),
             resolvedCells = emptyList(),
-            now = Date(0),
+            now = java.util.GregorianCalendar(2026, java.util.Calendar.DECEMBER, 17, 0, 0, 59).time,
             dateFormat = "yyyyMMdd",
             timeFormat = "HHmm",
         )
