@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.dudoziworkshop.dzlog.domain.project.CaptureProject
+import com.dudoziworkshop.dzlog.domain.project.isDaily
 import com.dudoziworkshop.dzlog.ui.common.DDZButton
 import com.dudoziworkshop.dzlog.ui.common.DDZButtonStyle
 import com.dudoziworkshop.dzlog.ui.theme.DDZColor
@@ -137,10 +138,10 @@ internal fun ProjectDetailScreen(
                 }
             }
             Spacer(Modifier.weight(1f))
-            if (project.isActive) {
+            if (project.isActive && !project.isDaily) {
                 DDZButton("이어서 촬영", onClick = onContinue,
                     modifier = Modifier.fillMaxWidth())
-            } else {
+            } else if (!project.isActive) {
                 DDZButton("프로젝트 재개", onClick = onReopen,
                     modifier = Modifier.fillMaxWidth())
             }
@@ -159,7 +160,7 @@ internal fun ProjectDetailScreen(
     if (showComplete) AlertDialog(
         onDismissRequest = { showComplete = false },
         title = { Text("프로젝트를 완료할까요?") },
-        text = { Text("사진과 기록은 유지되며, 현재 촬영 대상이었다면 일반 촬영으로 돌아갑니다.") },
+        text = { Text("사진과 기록은 유지되며, 현재 촬영 대상이었다면 날짜별 자동 촬영으로 돌아갑니다.") },
         confirmButton = {
             TextButton(onClick = { showComplete = false; onComplete() }) { Text("완료") }
         },
@@ -171,7 +172,7 @@ internal fun ProjectDetailScreen(
     if (showDeleteMetadata) AlertDialog(
         onDismissRequest = { showDeleteMetadata = false },
         title = { Text("프로젝트만 삭제할까요?") },
-        text = { Text("프로젝트 기록만 삭제합니다. 기존 원본·결과 사진은 저장 위치에 남으며 일반 촬영에 편입되지 않습니다.") },
+        text = { Text("프로젝트 기록만 삭제합니다. 원본과 결과 사진은 기존 위치에 남으며 다른 프로젝트로 이동하지 않습니다.") },
         confirmButton = {
             TextButton(onClick = {
                 showDeleteMetadata = false

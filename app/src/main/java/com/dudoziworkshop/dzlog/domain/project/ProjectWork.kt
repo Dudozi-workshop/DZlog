@@ -7,6 +7,12 @@ import java.util.Locale
 internal fun shutterDay(time: Long): String =
     SimpleDateFormat("yyyy.MM.dd", Locale.US).format(Date(time))
 
+// The title is editable and user-created projects may also have date-like names.
+internal val CaptureProject.isDaily: Boolean get() = id.startsWith("daily:")
+
+internal fun List<CaptureProject>.openProjects(selectionMode: Boolean) =
+    filter { it.isActive && (!selectionMode || !it.isDaily) }
+
 // UUID prevents deleted project records from resurfacing on the same day.
 internal fun CaptureProjectRegistry.dailyTarget(day: String, time: Long, nonce: String): CaptureProject {
     val prefix = "daily:$day:"

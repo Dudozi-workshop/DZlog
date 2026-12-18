@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dudoziworkshop.dzlog.domain.project.CaptureProject
+import com.dudoziworkshop.dzlog.domain.project.openProjects
 import com.dudoziworkshop.dzlog.ui.theme.DDZColor
 import com.dudoziworkshop.dzlog.ui.theme.DDZTypography
 
@@ -48,7 +49,7 @@ internal fun ProjectPickerSheet(
     onManage: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val activeProjects = projects.filter(CaptureProject::isActive)
+    val activeProjects = projects.openProjects(selectionMode = true)
         .sortedByDescending(CaptureProject::createdAt)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -76,14 +77,15 @@ internal fun ProjectPickerSheet(
             ) {
                 item(key = "general") {
                     ProjectPickerChoice(
-                        title = "일반 촬영",
+                        title = AUTO_TITLE,
+                        hint = AUTO_HINT,
                         selected = activeId == null,
                         onClick = { onSelect(null) },
                     )
                 }
                 item(key = "project-section") {
                     Text(
-                        "진행 중인 프로젝트",
+                        "직접 만든 프로젝트",
                         modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
                         style = DDZTypography.Caption,
                         color = DDZColor.TextSecondary,
@@ -92,7 +94,7 @@ internal fun ProjectPickerSheet(
                 if (activeProjects.isEmpty()) {
                     item(key = "empty") {
                         Text(
-                            "진행 중인 프로젝트가 없습니다.",
+                            "선택할 프로젝트가 없습니다.",
                             modifier = Modifier.padding(12.dp),
                             style = DDZTypography.Secondary,
                             color = DDZColor.TextSecondary,
@@ -124,6 +126,7 @@ internal fun ProjectPickerSheet(
 private fun ProjectPickerChoice(
     title: String,
     selected: Boolean,
+    hint: String? = null,
     onClick: () -> Unit,
 ) {
     Surface(
@@ -139,14 +142,11 @@ private fun ProjectPickerChoice(
         ) {
             Icon(Icons.Default.Folder, contentDescription = null, tint = DDZColor.SelectedDark)
             Spacer(Modifier.padding(horizontal = 5.dp))
-            Text(
-                text = title,
-                modifier = Modifier.weight(1f),
-                style = DDZTypography.Body,
-                color = DDZColor.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, style = DDZTypography.Body, color = DDZColor.TextPrimary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (hint != null) Text(hint, style = DDZTypography.Caption, color = DDZColor.TextSecondary)
+            }
             if (selected) {
                 Icon(Icons.Default.Check, contentDescription = "현재 촬영 대상", tint = DDZColor.Selected)
             }

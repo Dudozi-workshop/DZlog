@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import com.dudoziworkshop.dzlog.domain.project.CaptureProject
+import com.dudoziworkshop.dzlog.domain.project.openProjects
 import com.dudoziworkshop.dzlog.ui.theme.DDZColor
 import com.dudoziworkshop.dzlog.ui.theme.DDZTypography
 import java.text.SimpleDateFormat
@@ -54,8 +55,8 @@ internal fun ProjectListScreen(
     onSelectProject: (String?) -> Unit = {},
 ) {
     var showCreate by rememberSaveable { mutableStateOf(createInitially) }
-    val ongoing = remember(projects, summaries) {
-        projects.filter(CaptureProject::isActive)
+    val ongoing = remember(projects, summaries, selectionMode) {
+        projects.openProjects(selectionMode)
             .sortedByDescending { summaries[it.id]?.lastCapturedAtMillis ?: it.createdAt }
     }
     val completed = remember(projects, summaries) {
@@ -94,24 +95,24 @@ internal fun ProjectListScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text("일반 촬영", style = DDZTypography.SettingLabel,
+                            Text(AUTO_TITLE, style = DDZTypography.SettingLabel,
                                 color = DDZColor.TextPrimary)
-                            Text("프로젝트 없이 촬영", style = DDZTypography.Caption,
+                            Text(AUTO_HINT, style = DDZTypography.Caption,
                                 color = DDZColor.TextSecondary)
                             if (activeId == null) Text("현재 촬영 대상", style = DDZTypography.Caption,
                                 color = DDZColor.SelectedDark)
                         }
-                        Icon(Icons.Default.ChevronRight, contentDescription = "일반 촬영 선택",
+                        Icon(Icons.Default.ChevronRight, contentDescription = "$AUTO_TITLE 선택",
                             tint = DDZColor.IconMuted)
                     }
                 }
             }
             item {
-                Text("진행 중 · " + ongoing.size, style = DDZTypography.SectionTitle,
+                Text((if (selectionMode) "직접 만든 프로젝트 · " else "진행 중 · ") + ongoing.size, style = DDZTypography.SectionTitle,
                     color = DDZColor.TextPrimary, modifier = Modifier.padding(vertical = 10.dp))
             }
             if (ongoing.isEmpty()) item {
-                Text("진행 중인 프로젝트가 없습니다.", color = DDZColor.TextSecondary,
+                Text(if (selectionMode) "선택할 프로젝트가 없습니다." else "진행 중인 프로젝트가 없습니다.", color = DDZColor.TextSecondary,
                     style = DDZTypography.Secondary, modifier = Modifier.padding(12.dp))
             }
             items(ongoing, key = { "active-" + it.id }) { project ->

@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProjectWorkTest {
+    @Test fun automaticProjectsAreBrowsableButNeverManualChoices() {
+        val date = "2026.12.18"
+        val registry = CaptureProjectRegistry().createProject("custom", date, 1)
+        val daily = registry.dailyTarget(date, 2, "a").copy(title = "이름 변경")
+        val custom = requireNotNull(registry.find("custom"))
+        val projects = listOf(daily, custom, custom.copy(id = "closed", completedAt = 3))
+        assertEquals(listOf(custom), projects.openProjects(selectionMode = true))
+        assertEquals(listOf(daily, custom), projects.openProjects(selectionMode = false))
+        assertTrue(listOf(daily).openProjects(selectionMode = true).isEmpty())
+    }
+
     @Test fun dayChangesAtLocalMidnight() {
         val midnight = java.util.GregorianCalendar(2026, java.util.Calendar.DECEMBER, 18).timeInMillis
         assertEquals("2026.12.17", shutterDay(midnight - 1))
