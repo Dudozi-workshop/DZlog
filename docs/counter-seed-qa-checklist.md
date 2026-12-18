@@ -84,3 +84,13 @@
 - [x] 자동 프로젝트의 선택 목록 제외와 관리 목록 유지, 사용자 지정 날짜 이름 구분 테스트 포함 942개 통과
 - [x] DZlog QA daily1218 별도 설치본 빌드, APK 서명 v2·정렬·압축 무결성 확인
 - SHA-256 `f3aa2c52a751c6bd070bd6d30624cf263f1cd816d7e2986e434b92231b57f701`
+
+
+## 2026-12-18 · Google Play 업데이트 후보 1.0.1 (5)
+
+- [x] bcc3e16 기준 bundleRelease 및 lintVitalRelease 성공. 기존 v4와 앱 ID 및 요청 권한 동일. targetSdk 36.
+- [x] bundletool validate 통과. 저장 용량을 위해 재압축한 미서명 AAB도 553개 항목 전부 내용 일치 및 구조 검증 통과.
+- 원본 SHA-256 `6ec80196a4c8a269ddc5d494b88bd57dcc9b9ae705b844d6996dd4be6a2569ae`
+- 전달용 미서명 AAB SHA-256 `6e78eb6940b6e01bb002379ca4ea37a1e669de0281763032ab5f9c9eb9af3426`
+- [ ] Console의 최신 버전 코드와 트랙, 업로드 인증서 확인 및 서명
+- [ ] 기존 설치본 업데이트 후 데이터 유지 확인, Play 제출 및 심사 상태 확인
