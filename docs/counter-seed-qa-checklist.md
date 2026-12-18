@@ -86,7 +86,9 @@
 - SHA-256 `f3aa2c52a751c6bd070bd6d30624cf263f1cd816d7e2986e434b92231b57f701`
 
 
-## 2026-12-18 · Google Play 업데이트 후보 1.0.1 (5)
+## 2026-12-18 · [사용 중지] Google Play 업데이트 후보 1.0.1 (5)
+
+Play Console에서 코드 5 기사용 및 프로덕션 1.0.2 (6) 확인. 이 후보는 서명·제출하지 않는다. 후속 후보는 [1.0.3 (7)](https://github.com/Dudozi-workshop/DZlog/tree/release/dzlog-1.0.3-vc7).
 
 - [x] bcc3e16 기준 bundleRelease 및 lintVitalRelease 성공. 기존 v4와 앱 ID 및 요청 권한 동일. targetSdk 36.
 - [x] bundletool validate 통과. 저장 용량을 위해 재압축한 미서명 AAB도 553개 항목 전부 내용 일치 및 구조 검증 통과.
