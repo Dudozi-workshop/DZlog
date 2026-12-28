@@ -1,564 +1,308 @@
 package com.dudoziworkshop.dzlog.ui.table.mock
 
-import com.dudoziworkshop.dzlog.feature.help.ui.tutorialTarget
-import com.dudoziworkshop.dzlog.feature.help.ui.LocalTutorialLocation
-import com.dudoziworkshop.dzlog.feature.help.ui.LocalTutorialDemoProgress
-import com.dudoziworkshop.dzlog.feature.help.ui.LocalTutorialReadOnly
-import androidx.compose.ui.graphics.graphicsLayer
-import kotlin.math.sin
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccessTime
-import androidx.compose.material.icons.filled.Autorenew
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.TextFields
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DragHandle
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSwipeToDismissBoxState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dudoziworkshop.dzlog.domain.naming.NamingSlotPreview
+import com.dudoziworkshop.dzlog.domain.naming.sanitizeFilePart
+import com.dudoziworkshop.dzlog.feature.help.ui.LocalTutorialLocation
+import com.dudoziworkshop.dzlog.feature.help.ui.LocalTutorialReadOnly
+import com.dudoziworkshop.dzlog.feature.help.ui.tutorialTarget
 import com.dudoziworkshop.dzlog.ui.common.DDZBottomSheet
 import com.dudoziworkshop.dzlog.ui.common.DDZButton
 import com.dudoziworkshop.dzlog.ui.common.DDZButtonStyle
 import com.dudoziworkshop.dzlog.ui.common.DDZTextField
 import com.dudoziworkshop.dzlog.ui.theme.DDZColor
 import com.dudoziworkshop.dzlog.ui.theme.DDZTypography
-import kotlinx.coroutines.launch
-import sh.calvin.reorderable.ReorderableItem
-import sh.calvin.reorderable.rememberReorderableLazyListState
-import java.util.UUID
 
-private enum class RuleEditorTarget {
-    VALUE,
-    TYPE,
-    ADD,
-    ADD_CELL,
-    CHANGE_TO_CELL,
-}
+private enum class RuleSheet { BLOCK, TYPE, CELL, MANUAL, DATE, TIME, IMPORT, PREVIEW }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TableEditorRuleListEditor(
     isFileName: Boolean,
     items: List<MockRuleItem?>,
+    otherItems: List<MockRuleItem>,
+    fileNamePreview: String,
+    pathPreview: String,
+    counter: String,
     cells: List<TableEditorCellUiModel>,
     rows: Int,
     cols: Int,
+    onSelectTab: (Boolean) -> Unit,
+    onOpenCounter: () -> Unit,
+    canReplace: Boolean,
+    onReplace: () -> Unit,
+    resolve: (Boolean, MockRuleItem) -> String,
     onManualPreview: (Boolean, Int, String) -> NamingSlotPreview,
     onItemsChange: (List<MockRuleItem?>) -> Unit,
 ) {
-    val compactItems = items.filterNotNull()
-    val loc = LocalTutorialLocation.current
-    val gestureGuide = LocalTutorialReadOnly.current && loc?.areaId == "saving"
-    val demo = LocalTutorialDemoProgress.current
-    val wave = sin((demo.coerceIn(0f, 1f) * Math.PI).toFloat())
-    val deleteDemo = gestureGuide && loc?.pageId in setOf("filename/remove", "folder/remove")
-    val orderDemo = gestureGuide && loc?.pageId in setOf("filename/order", "folder/order")
-    var editingIndex by remember { mutableStateOf<Int?>(null) }
-    var editorTarget by remember { mutableStateOf<RuleEditorTarget?>(null) }
+    val parts = items.filterNotNull()
+    val values = parts.map { resolve(isFileName, it) }
+    val full = parts.size >= items.size
+    val guide = LocalTutorialLocation.current
+    val tutorial = LocalTutorialReadOnly.current && guide?.areaId == "saving"
+    val validIds = cells.mapNotNull { linkedRuleItemFromCell(it)?.cellId }.toSet()
+    var sheet by remember { mutableStateOf<RuleSheet?>(null) }
+    var index by remember { mutableIntStateOf(0) }
     var manualDraft by remember { mutableStateOf("") }
-    val lazyListState = rememberLazyListState()
-    val itemKeys = remember { mutableStateListOf<String>() }
+    val active = parts.getOrNull(index)
+    val otherLabel = if (isFileName) "폴더" else "파일명"
 
-    LaunchedEffect(compactItems.size) {
-        while (itemKeys.size < compactItems.size) {
-            itemKeys.add(UUID.randomUUID().toString())
+    fun emit(next: List<MockRuleItem>) {
+        if (next.size > items.size || tutorial) return
+        if (next != parts) onItemsChange(List(items.size) { next.getOrNull(it) })
+        sheet = null
+    }
+    fun setItem(item: MockRuleItem) {
+        if (tutorial) return
+        onItemsChange(updateRuleSlots(items, index, item))
+        sheet = null
+    }
+    fun choose(type: MockRuleSourceType) {
+        when (type) {
+            MockRuleSourceType.CELL -> sheet = RuleSheet.CELL
+            MockRuleSourceType.MANUAL -> {
+                manualDraft = parts.getOrNull(index)?.takeIf { it.sourceType == type }?.value.orEmpty()
+                sheet = RuleSheet.MANUAL
+            }
+            MockRuleSourceType.DATE -> {
+                if (parts.getOrNull(index)?.sourceType == type) sheet = RuleSheet.DATE
+                else setItem(MockRuleItem(type, "", formatPattern = "yyyyMMdd"))
+            }
+            MockRuleSourceType.TIME -> {
+                if (parts.getOrNull(index)?.sourceType == type) sheet = RuleSheet.TIME
+                else setItem(MockRuleItem(type, "", formatPattern = "HHmm"))
+            }
+            MockRuleSourceType.ROTATING_TEXT -> Unit // legacy rule, selectable through a linked cell
         }
-        while (itemKeys.size > compactItems.size) {
-            itemKeys.removeAt(itemKeys.lastIndex)
+    }
+
+    LaunchedEffect(guide?.pageId) {
+        if (tutorial) {
+            index = 0
+            sheet = when (guide?.pageId) {
+                "filename/edit", "filename/remove" -> if (parts.isNotEmpty()) RuleSheet.BLOCK else null
+                "filename/preview" -> RuleSheet.PREVIEW
+                else -> null
+            }
+        }
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        RuleTabs(isFileName, parts.size, items.size, otherItems.isNotEmpty(), onSelectTab) {
+            sheet = RuleSheet.IMPORT
+        }
+        RuleBlocks(parts, values, isFileName, counter,
+            onEdit = { index = it; sheet = RuleSheet.BLOCK },
+            onMove = { from, to -> emit(moveRule(parts, from, to)) },
+            onCounter = onOpenCounter)
+    }
+
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp).tutorialTarget("saving.add"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("표에서 추가", style = DDZTypography.Secondary, color = DDZColor.TextPrimary, fontWeight = FontWeight.SemiBold)
+            Text(if (full) "구성요소를 빼면 추가할 수 있어요" else "한 번 더 누르면 해제",
+                style = DDZTypography.Caption, color = DDZColor.TextSecondary)
+        }
+        RuleCellGrid(cells, rows, cols, parts, items.size) {
+            emit(toggleRuleCell(parts, it, items.size))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            saveRuleSourceChoices.filterNot { it == MockRuleSourceType.CELL }.forEach { type ->
+                RuleChip(type.label, type.tone, type.icon,
+                    Modifier.weight(if (type == MockRuleSourceType.MANUAL) 1.36f else 1f), enabled = !full) {
+                    index = parts.size
+                    choose(type)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween) {
+            if (isFileName) {
+                Text("자동번호  $counter  ›", Modifier.clickable(onClick = onOpenCounter).padding(vertical = 13.dp),
+                    style = DDZTypography.Secondary, color = DDZColor.TextPrimary)
+            } else {
+                Text("각 항목은 하위 폴더가 돼요.", Modifier.weight(1f),
+                    style = DDZTypography.Caption, color = DDZColor.TextSecondary)
+            }
+            Text("전체 보기", Modifier.clickable { sheet = RuleSheet.PREVIEW }.padding(vertical = 13.dp),
+                style = DDZTypography.Secondary, color = DDZColor.SelectionEmphasis, fontWeight = FontWeight.Bold)
         }
     }
 
-    fun emitCompacted(next: List<MockRuleItem>) {
-        val max = items.size.coerceAtLeast(1)
-        onItemsChange(next.take(max) + List((max - next.size).coerceAtLeast(0)) { null })
-    }
-
-    fun replaceAt(index: Int, item: MockRuleItem) {
-        if (index !in compactItems.indices) return
-        emitCompacted(compactItems.toMutableList().also { it[index] = item })
-        editorTarget = null
-    }
-
-    fun removeAt(index: Int) {
-        if (index !in compactItems.indices) return
-        if (index in itemKeys.indices) {
-            itemKeys.removeAt(index)
-        }
-        emitCompacted(compactItems.filterIndexed { itemIndex, _ -> itemIndex != index })
-    }
-
-    fun append(item: MockRuleItem) {
-        if (compactItems.size >= items.size) return
-        itemKeys.add(UUID.randomUUID().toString())
-        emitCompacted(compactItems + item)
-        editorTarget = null
-    }
-
-    val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
-        if (from.index !in compactItems.indices || to.index !in compactItems.indices) {
-            return@rememberReorderableLazyListState
-        }
-        val reordered = compactItems.toMutableList()
-        val moved = reordered.removeAt(from.index)
-        val insertIndex = to.index.coerceIn(0, reordered.size)
-        reordered.add(insertIndex, moved)
-        if (from.index in itemKeys.indices) {
-            val movedKey = itemKeys.removeAt(from.index)
-            itemKeys.add(insertIndex.coerceIn(0, itemKeys.size), movedKey)
-        }
-        emitCompacted(reordered)
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    if (compactItems.isNotEmpty()) Text("항목을 왼쪽으로 밀면 삭제할 수 있어요.",
-        style = DDZTypography.Caption, color = DDZColor.TextMuted)
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = 330.dp),
-        state = lazyListState,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        itemsIndexed(
-            items = compactItems,
-            key = { index, _ -> itemKeys.getOrNull(index) ?: "rule-$index" },
-        ) { index, item ->
-            ReorderableItem(
-                state = reorderableState,
-                key = itemKeys.getOrNull(index) ?: "rule-$index",
-            ) { isDragging ->
-                val dismissState = rememberSwipeToDismissBoxState(
-                    confirmValueChange = { value ->
-                        value == SwipeToDismissBoxValue.EndToStart ||
-                            value == SwipeToDismissBoxValue.Settled
+    val dismiss = { sheet = null }
+    when (sheet) {
+        null -> Unit
+        RuleSheet.BLOCK -> if (active != null) {
+            val cell = cells.firstOrNull { it.domainCellId == active.cellId && active.cellId != null }
+            val source = if (cell == null) active.sourceType.label
+                else "셀 · ${cell.rowIndex + 1}행 ${cell.colIndex + 1}열"
+            DDZBottomSheet(title = "구성요소 편집", onDismiss = dismiss) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val tone = active.sourceType.tone
+                    Column(Modifier.fillMaxWidth().background(tone.surface, RoundedCornerShape(12.dp)).padding(12.dp)) {
+                        Text(source, style = DDZTypography.Caption, color = tone.ink)
+                        Text(values[index].ifBlank { "빈 값" }, style = DDZTypography.SettingLabel, color = tone.ink)
                     }
-                )
-                val rowScope = rememberCoroutineScope()
-
-                SwipeToDismissBox(
-                    state = dismissState,
-                    enableDismissFromStartToEnd = false,
-                    enableDismissFromEndToStart = true,
-                    backgroundContent = {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(DDZColor.DestructiveSoft, RoundedCornerShape(14.dp))
-                                .clickable {
-                                    removeAt(index)
-                                    rowScope.launch { dismissState.reset() }
-                                }
-                                .padding(horizontal = 18.dp, vertical = 18.dp),
-                            contentAlignment = Alignment.CenterEnd,
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Delete,
-                                    contentDescription = null,
-                                    tint = DDZColor.Destructive,
-                                )
-                                Text(
-                                    "삭제",
-                                    style = DDZTypography.ButtonText,
-                                    color = DDZColor.Destructive,
-                                )
-                            }
+                    val valueLabel = when (active.sourceType) {
+                        MockRuleSourceType.CELL -> "셀 선택"
+                        MockRuleSourceType.MANUAL -> "문구 수정"
+                        MockRuleSourceType.DATE -> "날짜 형식"
+                        MockRuleSourceType.TIME -> "시간 형식"
+                        MockRuleSourceType.ROTATING_TEXT -> "셀에 연결"
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DDZButton(text = valueLabel, modifier = Modifier.weight(1f), style = DDZButtonStyle.Secondary,
+                            onClick = { if (active.sourceType == MockRuleSourceType.ROTATING_TEXT) sheet = RuleSheet.CELL
+                                else choose(active.sourceType) })
+                        DDZButton(text = "종류 변경", modifier = Modifier.weight(1f), style = DDZButtonStyle.Secondary,
+                            onClick = { sheet = RuleSheet.TYPE })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DDZButton(text = "앞으로", modifier = Modifier.weight(1f), style = DDZButtonStyle.Secondary,
+                            enabled = index > 0, onClick = { emit(moveRule(parts, index, index - 1)) })
+                        DDZButton(text = "뒤로", modifier = Modifier.weight(1f), style = DDZButtonStyle.Secondary,
+                            enabled = index < parts.lastIndex, onClick = { emit(moveRule(parts, index, index + 1)) })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DDZButton(text = "복제", modifier = Modifier.weight(1f), style = DDZButtonStyle.Secondary,
+                            enabled = !full, onClick = { emit(parts + active) })
+                        DDZButton(text = "삭제", modifier = Modifier.weight(1f), style = DDZButtonStyle.Destructive,
+                            onClick = { emit(parts.filterIndexed { i, _ -> i != index }) })
+                    }
+                }
+            }
+        }
+        RuleSheet.TYPE -> DDZBottomSheet(title = "종류 변경", onDismiss = dismiss) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                saveRuleSourceChoices.chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { type ->
+                            val current = type == active?.sourceType
+                            RuleChip(type.label, type.tone, type.icon,
+                                Modifier.weight(1f).semantics { selected = current }, highlight = current) { choose(type) }
                         }
-                    },
+                    }
+                }
+            }
+        }
+        RuleSheet.CELL -> DDZBottomSheet(title = "셀 선택", onDismiss = dismiss) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                RuleCellGrid(cells, rows, cols, parts, items.size, replacing = true) { cell ->
+                    linkedRuleItemFromCell(cell)?.let { setItem(it) }
+                }
+            }
+        }
+        RuleSheet.DATE -> TableEditorDateFormatSheet(
+            selectedPattern = active?.formatPattern ?: "yyyyMMdd", onDismiss = dismiss,
+            onSelect = { pattern -> setItem(MockRuleItem(MockRuleSourceType.DATE, "", formatPattern = pattern)) },
+        )
+        RuleSheet.TIME -> DDZBottomSheet(title = "시간 형식", onDismiss = dismiss) {
+            DDZButton(text = "시 · 분  (HHmm)", modifier = Modifier.fillMaxWidth(),
+                onClick = { setItem(MockRuleItem(MockRuleSourceType.TIME, "", formatPattern = "HHmm")) })
+        }
+        RuleSheet.PREVIEW -> DDZBottomSheet(title = "저장 미리보기", onDismiss = dismiss) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("파일명", color = DDZColor.TextSecondary, style = DDZTypography.Caption)
+                Text(fileNamePreview, color = DDZColor.TextPrimary, style = DDZTypography.Body)
+                Text("저장 위치", color = DDZColor.TextSecondary, style = DDZTypography.Caption)
+                Text(pathPreview, color = DDZColor.TextPrimary, style = DDZTypography.Body)
+                DDZButton(text = "닫기", modifier = Modifier.fillMaxWidth(), onClick = dismiss)
+            }
+        }
+        RuleSheet.IMPORT -> DDZBottomSheet(title = "${otherLabel}에서 가져오기", onDismiss = dismiss) {
+            var picks by remember { mutableStateOf(emptyList<Int>()) }
+            val available = items.size - parts.size
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (available == 0) "빈칸이 없어 전체 교체만 가능해요." else "선택한 순서로 최대 ${available}개까지 추가해요.",
+                    style = DDZTypography.Secondary, color = DDZColor.TextSecondary)
+                otherItems.forEachIndexed { i, item ->
+                    val picked = i in picks
+                    val valid = item.sourceType != MockRuleSourceType.CELL || item.cellId in validIds
+                    val order = if (picked) "${picks.indexOf(i) + 1}  ·  " else ""
+                    val value = resolve(isFileName, item).ifBlank { "빈 값" }
+                    RuleChip(order + value, item.sourceType.tone, item.sourceType.icon,
+                        Modifier.fillMaxWidth().semantics { selected = picked }, highlight = picked,
+                        enabled = valid && (picked || picks.size < available)) {
+                        picks = if (picked) picks - i else picks + i
+                    }
+                }
+                if (available > 0) DDZButton(text = if (picks.isEmpty()) "선택 항목 추가" else "${picks.size}개 추가",
+                    modifier = Modifier.fillMaxWidth(), enabled = picks.isNotEmpty(),
+                    onClick = { emit(appendSelectedRules(parts, otherItems, picks, items.size, validIds)) })
+                DDZButton(text = "전체 구성으로 교체", modifier = Modifier.fillMaxWidth(),
+                    enabled = canReplace, style = DDZButtonStyle.Secondary, onClick = { dismiss(); onReplace() })
+            }
+        }
+        RuleSheet.MANUAL -> {
+            DDZBottomSheet(
+                title = if (isFileName) "직접 입력" else "폴더명 입력",
+                onDismiss = dismiss,
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(if (index == 0 && (deleteDemo || orderDemo)) Modifier.graphicsLayer {
-                                translationX = if (deleteDemo) -size.width * 0.27f * wave else 0f
-                                translationY = if (orderDemo) size.height * 0.65f * wave else 0f
-                            } else Modifier)
-                            .then(if (index == 1 && orderDemo) Modifier.graphicsLayer {
-                                translationY = -size.height * 0.65f * wave
-                            } else Modifier)
-                            .then(if (index == 0) Modifier.tutorialTarget("saving.rules.first") else Modifier)
-                            .background(
-                                if (isDragging) DDZColor.SurfaceSoft else DDZColor.Surface,
-                                RoundedCornerShape(14.dp),
-                            )
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.DragHandle,
-                            contentDescription = "순서 변경",
-                            tint = DDZColor.IconMuted,
-                            modifier = with(this@ReorderableItem) { Modifier.draggableHandle() }
-                                .then(if (index == 0) Modifier.tutorialTarget("saving.rules.handle") else Modifier),
-                        )
-                        Text(
-                            text = item.value.ifBlank { "값 없음" },
-                            modifier = Modifier
-                                .weight(1f)
-                                .then(if (index == 0) Modifier.tutorialTarget("saving.rules.value") else Modifier)
-                                .clickable {
-                                    editingIndex = index
-                                    manualDraft = if (item.sourceType == MockRuleSourceType.MANUAL) item.value else ""
-                                    editorTarget = RuleEditorTarget.VALUE
-                                }
-                                .padding(vertical = 5.dp),
-                            style = DDZTypography.SettingLabel,
-                            color = DDZColor.TextPrimary,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                        Row(
-                            modifier = Modifier.widthIn(max = 112.dp)
-                                .clickable {
-                                    editingIndex = index
-                                    editorTarget = RuleEditorTarget.TYPE
-                                }
-                                .padding(vertical = 5.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                    DDZTextField(
+                        modifier = Modifier.fillMaxWidth(),
+                        value = manualDraft,
+                        onValueChange = { manualDraft = it },
+                        label = if (isFileName) "파일명 값" else "폴더명",
+                    )
+                    val pendingPreview = onManualPreview(isFileName, index, manualDraft)
+                    if (manualDraft.isNotBlank()) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth()
+                                .background(DDZColor.SurfaceSoft, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Icon(ruleTypeIcon(item.sourceType), contentDescription = null,
-                                tint = DDZColor.TextSecondary, modifier = Modifier.size(16.dp))
+                            Text("미리보기", style = DDZTypography.Caption, color = DDZColor.TextSecondary)
                             Text(
-                                text = ruleTypeLabel(item.sourceType),
-                                modifier = Modifier.weight(1f, fill = false),
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                style = DDZTypography.Caption,
-                                color = DDZColor.TextSecondary,
-                            )
-                            Icon(
-                                imageVector = Icons.Default.ChevronRight,
-                                modifier = Modifier.size(18.dp),
-                                contentDescription = null,
-                                tint = DDZColor.TextSecondary,
+                                buildAnnotatedString {
+                                    append(pendingPreview.text)
+                                    if (pendingPreview.highlightStart >= 0 &&
+                                        pendingPreview.highlightEnd > pendingPreview.highlightStart &&
+                                        pendingPreview.highlightEnd <= pendingPreview.text.length
+                                    ) {
+                                        addStyle(
+                                            SpanStyle(color = DDZColor.SelectedDark, fontWeight = FontWeight.Bold),
+                                            pendingPreview.highlightStart,
+                                            pendingPreview.highlightEnd,
+                                        )
+                                    }
+                                },
+                                style = DDZTypography.Body,
+                                color = DDZColor.TextPrimary,
                             )
                         }
                     }
-                }
-            }
-        }
-    }
-
-    DDZButton(
-        text = if (isFileName) "+ 구성요소 추가" else "+ 폴더 추가",
-        modifier = Modifier.fillMaxWidth().tutorialTarget("saving.add"),
-        style = DDZButtonStyle.Secondary,
-        enabled = compactItems.size < items.size,
-        onClick = {
-            editingIndex = null
-            editorTarget = RuleEditorTarget.ADD
-        },
-    )
-
-    }
-
-    val target = editorTarget
-    if (target != null) {
-        val active = editingIndex?.let { compactItems.getOrNull(it) }
-
-        when {
-            target == RuleEditorTarget.ADD_CELL ||
-                target == RuleEditorTarget.CHANGE_TO_CELL ||
-                (target == RuleEditorTarget.VALUE && active?.sourceType == MockRuleSourceType.CELL) -> {
-                DDZBottomSheet(
-                    title = "셀 선택",
-                    onDismiss = { editorTarget = null },
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (row in 0 until rows) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                for (col in 0 until cols) {
-                                    val cell = cells.getOrNull(row * cols + col)
-                                    DDZButton(
-                                        text = cell?.value?.ifBlank { "빈 셀" } ?: "-",
-                                        modifier = Modifier.weight(1f),
-                                        style = DDZButtonStyle.Secondary,
-                                        enabled = linkedRuleItemFromCell(cell) != null,
-                                        onClick = {
-                                            val linked = linkedRuleItemFromCell(cell)
-                                                ?: return@DDZButton
-                                            if (target == RuleEditorTarget.ADD_CELL) append(linked)
-                                            else editingIndex?.let { replaceAt(it, linked) }
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            target == RuleEditorTarget.VALUE && active?.sourceType == MockRuleSourceType.MANUAL -> {
-                DDZBottomSheet(
-                    title = if (isFileName) "직접 입력" else "폴더명 입력",
-                    onDismiss = { editorTarget = null },
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        DDZTextField(
-                            modifier = Modifier.fillMaxWidth(),
-                            value = manualDraft,
-                            onValueChange = { manualDraft = it },
-                            label = if (isFileName) "파일명 값" else "폴더명",
-                        )
-                        val pendingPreview = editingIndex?.let { index ->
-                            onManualPreview(isFileName, index, manualDraft)
-                        }
-                        if (pendingPreview != null) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth()
-                                    .background(DDZColor.SurfaceSoft, RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text("미리보기", style = DDZTypography.Caption, color = DDZColor.TextSecondary)
-                                Text(
-                                    buildAnnotatedString {
-                                        append(pendingPreview.text)
-                                        if (pendingPreview.highlightStart >= 0 &&
-                                            pendingPreview.highlightEnd > pendingPreview.highlightStart &&
-                                            pendingPreview.highlightEnd <= pendingPreview.text.length
-                                        ) {
-                                            addStyle(
-                                                SpanStyle(color = DDZColor.SelectedDark, fontWeight = FontWeight.Bold),
-                                                pendingPreview.highlightStart,
-                                                pendingPreview.highlightEnd,
-                                            )
-                                        }
-                                    },
-                                    style = DDZTypography.Body,
-                                    color = DDZColor.TextPrimary,
-                                )
-                            }
-                        }
-                        DDZButton(
-                            text = "확인",
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = manualDraft.trim().isNotBlank(),
-                            onClick = {
-                                val index = editingIndex ?: return@DDZButton
-                                replaceAt(
-                                    index,
-                                    MockRuleItem(
-                                        sourceType = MockRuleSourceType.MANUAL,
-                                        value = manualDraft.trim(),
-                                    )
-                                )
-                            },
-                        )
-                    }
-                }
-            }
-
-            target == RuleEditorTarget.VALUE && active?.sourceType == MockRuleSourceType.DATE -> {
-                TableEditorDateFormatSheet(
-                    selectedPattern = active.formatPattern ?: "yyyyMMdd",
-                    onDismiss = { editorTarget = null },
-                    onSelect = { pattern ->
-                        val index = editingIndex
-                        if (index != null) {
-                            replaceAt(
-                                index,
-                                active.copy(
-                                    value = java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault())
-                                        .format(java.util.Date()),
-                                    formatPattern = pattern,
-                                ),
-                            )
-                        }
-                    },
-                )
-            }
-
-            target == RuleEditorTarget.VALUE && active?.sourceType == MockRuleSourceType.TIME -> {
-                ChoiceSheet(
-                    title = "시간 형식",
-                    options = listOf("0930"),
-                    onDismiss = { editorTarget = null },
-                    onSelect = { value ->
-                        val index = editingIndex ?: return@ChoiceSheet
-                        replaceAt(
-                            index,
-                            MockRuleItem(
-                                sourceType = MockRuleSourceType.TIME,
-                                value = value,
-                                formatPattern = "HHmm",
-                            )
-                        )
-                    },
-                )
-            }
-
-            target == RuleEditorTarget.VALUE && active?.sourceType == MockRuleSourceType.ROTATING_TEXT -> {
-                ChoiceSheet(
-                    title = "순환문구",
-                    options = listOf("순환문구"),
-                    onDismiss = { editorTarget = null },
-                    onSelect = { value ->
-                        val index = editingIndex ?: return@ChoiceSheet
-                        replaceAt(index, MockRuleItem(MockRuleSourceType.ROTATING_TEXT, value))
-                    },
-                )
-            }
-
-            else -> {
-                val title = when (target) {
-                    RuleEditorTarget.TYPE -> "종류 변경"
-                    RuleEditorTarget.ADD -> if (isFileName) "구성요소 추가" else "폴더 추가"
-                    RuleEditorTarget.ADD_CELL,
-                    RuleEditorTarget.CHANGE_TO_CELL -> "셀 선택"
-                    RuleEditorTarget.VALUE -> "값 설정"
-                }
-                DDZBottomSheet(
-                    title = title,
-                    onDismiss = { editorTarget = null },
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SaveRuleSourceChoiceButtons(
-                            selected = if (target == RuleEditorTarget.TYPE) active?.sourceType else null,
-                            onSelect = { type ->
-                                if (type == MockRuleSourceType.CELL) {
-                                    editorTarget = if (target == RuleEditorTarget.ADD)
-                                        RuleEditorTarget.ADD_CELL else RuleEditorTarget.CHANGE_TO_CELL
-                                } else {
-                                    val next = defaultRuleItem(type)
-                                    if (target == RuleEditorTarget.ADD) append(next)
-                                    else editingIndex?.let { replaceAt(it, next) }
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** Exact same source options in production rule editor and passive saving tutorial. */
-@Composable
-internal fun SaveRuleSourceChoiceButtons(
-    selected: MockRuleSourceType? = null,
-    onSelect: (MockRuleSourceType) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        saveRuleSourceChoices.chunked(2).forEach { choices ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                choices.forEach { type ->
-                    val isSelected = selected == type
                     DDZButton(
-                        text = ruleTypeLabel(type), leadingIcon = ruleTypeIcon(type),
-                        modifier = Modifier.weight(1f).semantics { this.selected = isSelected },
-                        minHeight = 56.dp, style = DDZButtonStyle.Secondary,
-                        containerColorOverride = if (isSelected) DDZColor.SelectedSoft else DDZColor.Surface,
-                        onClick = { onSelect(type) },
+                        text = "확인",
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = sanitizeFilePart(manualDraft).isNotBlank(),
+                        onClick = {
+                            setItem(MockRuleItem(MockRuleSourceType.MANUAL, manualDraft.trim()))
+                        },
                     )
                 }
             }
         }
     }
-}
-
-@Composable
-private fun ChoiceSheet(
-    title: String,
-    options: List<String>,
-    onDismiss: () -> Unit,
-    onSelect: (String) -> Unit,
-) {
-    DDZBottomSheet(title = title, onDismiss = onDismiss) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            options.forEach { option ->
-                DDZButton(
-                    text = option,
-                    modifier = Modifier.fillMaxWidth(),
-                    style = DDZButtonStyle.Secondary,
-                    onClick = { onSelect(option) },
-                )
-            }
-        }
-    }
-}
-
-private fun defaultRuleItem(type: MockRuleSourceType): MockRuleItem =
-    when (type) {
-        MockRuleSourceType.CELL -> MockRuleItem(type, "")
-        MockRuleSourceType.MANUAL -> MockRuleItem(type, "")
-        MockRuleSourceType.DATE -> MockRuleItem(
-            sourceType = type,
-            value = "20261008",
-            formatPattern = "yyyyMMdd",
-        )
-        MockRuleSourceType.TIME -> MockRuleItem(
-            sourceType = type,
-            value = "0930",
-            formatPattern = "HHmm",
-        )
-        MockRuleSourceType.ROTATING_TEXT -> MockRuleItem(type, "순환문구")
-    }
-
-private fun ruleTypeLabel(type: MockRuleSourceType): String =
-    when (type) {
-        MockRuleSourceType.CELL -> "셀"
-        MockRuleSourceType.MANUAL -> "직접입력"
-        MockRuleSourceType.DATE -> "날짜"
-        MockRuleSourceType.TIME -> "시간"
-        MockRuleSourceType.ROTATING_TEXT -> "순환문구"
-    }
-
-private fun ruleTypeIcon(type: MockRuleSourceType): ImageVector = when (type) {
-    MockRuleSourceType.CELL -> Icons.Filled.GridView
-    MockRuleSourceType.MANUAL -> Icons.Filled.TextFields
-    MockRuleSourceType.DATE -> Icons.Filled.DateRange
-    MockRuleSourceType.TIME -> Icons.Filled.AccessTime
-    MockRuleSourceType.ROTATING_TEXT -> Icons.Filled.Autorenew
 }

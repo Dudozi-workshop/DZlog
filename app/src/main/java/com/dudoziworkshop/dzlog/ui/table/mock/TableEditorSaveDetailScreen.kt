@@ -1,8 +1,9 @@
 package com.dudoziworkshop.dzlog.ui.table.mock
 
 import com.dudoziworkshop.dzlog.feature.help.ui.LocalTutorialLocation
-import com.dudoziworkshop.dzlog.feature.help.ui.LocalTutorialTarget
-import com.dudoziworkshop.dzlog.feature.help.ui.LocalTutorialReadOnly
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
 import com.dudoziworkshop.dzlog.feature.help.ui.tutorialTarget
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -50,6 +51,7 @@ internal fun TableEditorSaveDetailScreen(
     saveMode: SaveMode,
     counterPadding: Int,
     nextCounter: Int,
+    previewCounter: Int?,
     cells: List<TableEditorCellUiModel>,
     rows: Int,
     cols: Int,
@@ -57,6 +59,11 @@ internal fun TableEditorSaveDetailScreen(
     counterStatus: String?,
     onBack: () -> Unit,
     onOpenDetail: (TableEditorSaveDetail) -> Unit,
+    canUndo: Boolean,
+    canRedo: Boolean,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    resolve: (Boolean, MockRuleItem) -> String,
     onSaveModeChange: (SaveMode) -> Unit,
     onCounterPaddingChange: (Int) -> Unit,
     onNextCounterChange: (Int) -> Unit,
@@ -69,7 +76,7 @@ internal fun TableEditorSaveDetailScreen(
     var counterInputDraft by remember(nextCounter) { mutableStateOf(nextCounter.toString()) }
     var pendingCopyDirection by remember(detail) { mutableStateOf<SaveRuleCopyDirection?>(null) }
     val guide = LocalTutorialLocation.current
-    val showSavingExample = LocalTutorialReadOnly.current && guide?.areaId == "saving"
+    val editingRules = detail == TableEditorSaveDetail.FILE_NAME || detail == TableEditorSaveDetail.SAVE_PATH
     androidx.compose.runtime.LaunchedEffect(guide?.pageId) {
         if (guide?.areaId == "saving") {
             showCounterInput = guide.pageId == "counter/input"
@@ -90,13 +97,18 @@ internal fun TableEditorSaveDetailScreen(
         topBar = {
             DDZTopBar(
                 title = when (detail) {
-                    TableEditorSaveDetail.FILE_NAME -> "파일명 설정"
-                    TableEditorSaveDetail.SAVE_PATH -> "저장 위치 설정"
+                    TableEditorSaveDetail.FILE_NAME, TableEditorSaveDetail.SAVE_PATH -> "파일명 · 폴더 구성"
                     TableEditorSaveDetail.SAVE_MODE -> "저장 방식"
                     TableEditorSaveDetail.AUTO_NUMBER -> "자동번호 설정"
                     TableEditorSaveDetail.AUTO_NUMBER_ADVANCED -> "자동번호 고급 옵션"
                 },
                 onBack = onBack,
+                actions = {
+                    if (editingRules) Row {
+                        CompactHistoryButton(Icons.AutoMirrored.Filled.Undo, "실행 취소", canUndo, onUndo)
+                        CompactHistoryButton(Icons.AutoMirrored.Filled.Redo, "다시 실행", canRedo, onRedo)
+                    }
+                },
             )
         },
     ) { padding ->
@@ -106,71 +118,34 @@ internal fun TableEditorSaveDetailScreen(
                 .padding(padding)
                 .verticalScroll(scrollState).tutorialTarget("saving.detail")
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = if (editingRules) Arrangement.SpaceBetween else Arrangement.spacedBy(12.dp),
         ) {
             when (detail) {
-                TableEditorSaveDetail.FILE_NAME -> {
-                    PreviewCard(
-                        label = if (showSavingExample) "예시 파일명" else "현재 파일명",
-                        value = fileNamePreview,
-                    )
-                    Text("파일명 구성", style = DDZTypography.SettingLabel, color = DDZColor.TextPrimary)
+                TableEditorSaveDetail.FILE_NAME, TableEditorSaveDetail.SAVE_PATH -> key(detail) {
+                    val file = detail == TableEditorSaveDetail.FILE_NAME
+                    val direction = if (file) SaveRuleCopyDirection.PATH_TO_FILE_NAME
+                        else SaveRuleCopyDirection.FILE_NAME_TO_PATH
+                    val other = if (file) draft.pathItems else draft.fileNameItems
                     TableEditorRuleListEditor(
-                        isFileName = true,
-                        items = draft.fileNameItems,
-                        cells = cells,
-                        rows = rows,
-                        cols = cols,
+                        isFileName = file,
+                        items = if (file) draft.fileNameItems else draft.pathItems,
+                        otherItems = other.filterNotNull(),
+                        fileNamePreview = fileNamePreview,
+                        pathPreview = pathPreview,
+                        counter = ruleCounterLabel(fileNamePreview, previewCounter),
+                        cells = cells, rows = rows, cols = cols,
+                        onSelectTab = { targetFile ->
+                            onOpenDetail(if (targetFile) TableEditorSaveDetail.FILE_NAME else TableEditorSaveDetail.SAVE_PATH)
+                        },
+                        onOpenCounter = { onOpenDetail(TableEditorSaveDetail.AUTO_NUMBER) },
+                        canReplace = canCopySaveRuleComposition(draft, direction, validCellIds),
+                        onReplace = { pendingCopyDirection = direction },
+                        resolve = resolve,
                         onManualPreview = onManualPreview,
-                        onItemsChange = { onDraftChange(draft.copy(fileNameItems = it)) },
+                        onItemsChange = {
+                            onDraftChange(if (file) draft.copy(fileNameItems = it) else draft.copy(pathItems = it))
+                        },
                     )
-                    DDZButton(
-                        text = "저장경로 구성 가져오기",
-                        modifier = Modifier.fillMaxWidth(),
-                        style = DDZButtonStyle.Secondary,
-                        enabled = canCopySaveRuleComposition(
-                            draft, SaveRuleCopyDirection.PATH_TO_FILE_NAME, validCellIds
-                        ),
-                        onClick = { pendingCopyDirection = SaveRuleCopyDirection.PATH_TO_FILE_NAME },
-                    )
-                    DDZSettingRow(
-                        label = "자동번호",
-                        value = formatMockCounter(nextCounter, counterPadding),
-                        onClick = { onOpenDetail(TableEditorSaveDetail.AUTO_NUMBER) },
-                    )
-                }
-
-                TableEditorSaveDetail.SAVE_PATH -> {
-                    PreviewCard(
-                        label = if (showSavingExample) "예시 저장 위치" else "현재 저장 위치",
-                        value = pathPreview,
-                    )
-                    Text("폴더 구성", style = DDZTypography.SettingLabel, color = DDZColor.TextPrimary)
-                    TableEditorRuleListEditor(
-                        isFileName = false,
-                        items = draft.pathItems,
-                        cells = cells,
-                        rows = rows,
-                        cols = cols,
-                        onManualPreview = onManualPreview,
-                        onItemsChange = { onDraftChange(draft.copy(pathItems = it)) },
-                    )
-                    DDZButton(
-                        text = "파일명 구성 가져오기",
-                        modifier = Modifier.fillMaxWidth(),
-                        style = DDZButtonStyle.Secondary,
-                        enabled = canCopySaveRuleComposition(
-                            draft, SaveRuleCopyDirection.FILE_NAME_TO_PATH, validCellIds
-                        ),
-                        onClick = { pendingCopyDirection = SaveRuleCopyDirection.FILE_NAME_TO_PATH },
-                    )
-                    if (draft.pathItems.all { it == null }) {
-                        Text(
-                            "추가 폴더가 없으면 Pictures/DZlog/에 저장합니다.",
-                            style = DDZTypography.Secondary,
-                            color = DDZColor.TextSecondary,
-                        )
-                    }
                 }
 
                 TableEditorSaveDetail.SAVE_MODE -> {

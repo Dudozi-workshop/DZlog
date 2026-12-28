@@ -90,14 +90,19 @@ internal fun rememberTableEditorCounterOrchestrator(context: Context, session: T
 }
 
 @Composable
-internal fun tableEditorPreview(context: Context, session: TableEditorV2SessionState): PreviewState {
-    val settings by remember(context) { AppSettingsStore.flow(context) }.collectAsState(AppSettings.Default)
+internal fun rememberTablePreviewTime(): Date {
     val now by produceState(initialValue = Date()) {
         while (isActive) {
             delay(computeNextDelayMillis(TickUnit.MINUTE))
             value = Date()
         }
     }
+    return now
+}
+
+@Composable
+internal fun tableEditorPreview(context: Context, session: TableEditorV2SessionState, now: Date): PreviewState {
+    val settings by remember(context) { AppSettingsStore.flow(context) }.collectAsState(AppSettings.Default)
     return buildPreview(PreviewInput(session.finalTemplateForSave(), now, session.draftCounterPadding,
         NamingFormatDefaults.DATE_FORMAT_DEFAULT, NamingFormatDefaults.TIME_FORMAT_PREVIEW_COMPACT,
         NamingFormatDefaults.FILE_NAME_DELIMITER, session.saveRulesDraft.includePathInScope,

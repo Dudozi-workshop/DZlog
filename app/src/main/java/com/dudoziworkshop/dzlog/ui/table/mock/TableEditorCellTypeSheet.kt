@@ -1,5 +1,7 @@
 package com.dudoziworkshop.dzlog.ui.table.mock
 
+import com.dudoziworkshop.dzlog.ui.theme.editorTone
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,7 +49,7 @@ internal fun TableEditorCellTypeSheet(
                             leadingIconSize = 18.dp,
                             leadingIconSpacing = 6.dp,
                             style = DDZButtonStyle.Secondary,
-                            containerColorOverride = if (isSelected) DDZColor.SelectedSoft else DDZColor.Surface,
+                            containerColorOverride = if (isSelected) type.toDomainDataType().editorTone().surface else DDZColor.Surface,
                             onClick = { onSelect(type) },
                         )
                     }

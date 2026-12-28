@@ -360,24 +360,31 @@ internal fun CameraQuickValueSheet(
                             val next = adjacentQuickCellId(cells, selected.cellId, 1)
                             var showCounterInfo by remember(selected.cellId) { mutableStateOf(false) }
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(when (selected.dataType) {
-                                    TableCellDataType.NUMBER -> DDZCellTypeIcons.Number
-                                    TableCellDataType.DATE -> DDZCellTypeIcons.Date
-                                    TableCellDataType.TIME -> DDZCellTypeIcons.Time
-                                    TableCellDataType.ROTATING_TEXT -> DDZCellTypeIcons.RotatingText
-                                    TableCellDataType.COUNTER -> DDZCellTypeIcons.AutoNumber
-                                    else -> DDZCellTypeIcons.Text
-                                }, null,
-                                    tint = DDZColor.TextMuted, modifier = Modifier.size(DDZLayout.QuickInput.Icon))
-                                Text(when (selected.dataType) {
-                                    TableCellDataType.NUMBER -> "숫자"
-                                    TableCellDataType.DATE -> "날짜"
-                                    TableCellDataType.TIME -> "시간"
-                                    TableCellDataType.ROTATING_TEXT -> "순환문구"
-                                    TableCellDataType.COUNTER -> "자동번호"
-                                    else -> "텍스트"
-                                }, style = DDZTypography.Secondary,
-                                    modifier = Modifier.padding(horizontal = DDZSpacing.xs))
+                                val tone = selected.dataType.editorTone()
+                                Surface(color = tone.surface, contentColor = tone.ink,
+                                    shape = RoundedCornerShape(8.dp)) {
+                                    Row(Modifier.padding(horizontal = 5.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(when (selected.dataType) {
+                                            TableCellDataType.NUMBER -> DDZCellTypeIcons.Number
+                                            TableCellDataType.DATE -> DDZCellTypeIcons.Date
+                                            TableCellDataType.TIME -> DDZCellTypeIcons.Time
+                                            TableCellDataType.ROTATING_TEXT -> DDZCellTypeIcons.RotatingText
+                                            TableCellDataType.COUNTER -> DDZCellTypeIcons.AutoNumber
+                                            else -> DDZCellTypeIcons.Text
+                                        }, null,
+                                            modifier = Modifier.size(DDZLayout.QuickInput.Icon))
+                                        Text(when (selected.dataType) {
+                                            TableCellDataType.NUMBER -> "숫자"
+                                            TableCellDataType.DATE -> "날짜"
+                                            TableCellDataType.TIME -> "시간"
+                                            TableCellDataType.ROTATING_TEXT -> "순환문구"
+                                            TableCellDataType.COUNTER -> "자동번호"
+                                            else -> "텍스트"
+                                        }, style = DDZTypography.Secondary,
+                                            modifier = Modifier.padding(horizontal = DDZSpacing.xs))
+                                    }
+                                }
                                 if (selected.dataType == TableCellDataType.COUNTER) {
                                     IconButton(enabled = !switching, onClick = { showCounterInfo = true },
                                         modifier = Modifier.size(DDZLayout.Control.Compact)) {

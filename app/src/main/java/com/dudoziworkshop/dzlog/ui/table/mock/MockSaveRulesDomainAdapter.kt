@@ -111,7 +111,7 @@ internal fun applyTableEditorCellType(
         }
     )
 
-private fun TableEditorCellType.toDomainDataType(): TableCellDataType =
+internal fun TableEditorCellType.toDomainDataType(): TableCellDataType =
     when (this) {
         TableEditorCellType.TEXT -> TableCellDataType.TEXT
         TableEditorCellType.NUMBER -> TableCellDataType.NUMBER
@@ -346,7 +346,7 @@ private fun TableEditorSlotDraft?.toMockRuleItem(
     }
 }
 
-private fun MockRuleItem?.toDomainDraft(): TableEditorSlotDraft? {
+internal fun MockRuleItem?.toDomainDraft(): TableEditorSlotDraft? {
     val item = this ?: return null
     return when (item.sourceType) {
         MockRuleSourceType.CELL -> item.cellId?.let { cellId ->

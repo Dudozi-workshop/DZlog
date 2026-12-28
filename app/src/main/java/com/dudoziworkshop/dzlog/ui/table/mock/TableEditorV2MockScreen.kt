@@ -41,8 +41,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.Undo
-import androidx.compose.material.icons.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.filled.ViewColumn
 import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material3.ButtonDefaults
@@ -78,7 +78,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dudoziworkshop.dzlog.domain.naming.buildNamingSlotPreview
 import com.dudoziworkshop.dzlog.domain.naming.NamingFormatDefaults
-import java.util.Date
+import com.dudoziworkshop.dzlog.domain.naming.resolveFileNameDraftToken
+import com.dudoziworkshop.dzlog.domain.naming.resolvePathDraftToken
 import com.dudoziworkshop.dzlog.domain.model.SaveMode
 import com.dudoziworkshop.dzlog.domain.model.TableTemplateState
 import com.dudoziworkshop.dzlog.feature.table.editor.TableEditorTextFavoritesViewModel
@@ -267,7 +268,8 @@ fun TableEditorV2Screen(
     }
 
     val counterController = rememberTableEditorCounterOrchestrator(context, session, showSaveRules)
-    val preview = tableEditorPreview(context, session)
+    val previewTime = rememberTablePreviewTime()
+    val preview = tableEditorPreview(context, session, previewTime)
     val namingPreview = preview.previewNaming.displayName to preview.previewNaming.relativePath
     val cells = remember(draftTemplateState, preview.plan.resolvedCells) {
         mockCellsFromTemplate(draftTemplateState, preview.plan.resolvedCells.associate { it.id to it.resolvedText })
@@ -472,12 +474,12 @@ fun TableEditorV2Screen(
                                 onClick = { showTemplatePicker = true },
                             )
                             CompactHistoryButton(
-                                icon = Icons.Filled.Undo, contentDescription = "실행 취소",
+                                icon = Icons.AutoMirrored.Filled.Undo, contentDescription = "실행 취소",
                                 enabled = session.canUndo && !saveCoordinator.isSaving,
                                 onClick = { if (session.undo()) selectionState.clearAll() },
                             )
                             CompactHistoryButton(
-                                icon = Icons.Filled.Redo, contentDescription = "다시 실행",
+                                icon = Icons.AutoMirrored.Filled.Redo, contentDescription = "다시 실행",
                                 enabled = session.canRedo && !saveCoordinator.isSaving,
                                 onClick = { if (session.redo()) selectionState.clearAll() },
                             )
@@ -926,13 +928,26 @@ fun TableEditorV2Screen(
             saveMode = session.draftSaveMode,
             counterPadding = session.draftCounterPadding,
             nextCounter = session.draftNextCounter ?: 1,
+            previewCounter = preview.previewNaming.usedCounter,
             cells = cells,
             rows = rows,
             cols = cols,
             isCounterBusy = counterController.busy,
             counterStatus = counterController.status,
             onBack = { requestBack() },
-            onOpenDetail = { saveDetailTrail = saveDetailTrail + it },
+            onOpenDetail = { next ->
+                saveDetailTrail = if (next == TableEditorSaveDetail.FILE_NAME || next == TableEditorSaveDetail.SAVE_PATH)
+                    saveDetailTrail.dropLast(1) + next else saveDetailTrail + next
+            },
+            canUndo = session.canUndo && !saveCoordinator.isSaving,
+            canRedo = session.canRedo && !saveCoordinator.isSaving,
+            onUndo = { if (session.undo()) selectionState.clearAll() },
+            onRedo = { if (session.redo()) selectionState.clearAll() },
+            resolve = { file, item ->
+                val token = if (file) ::resolveFileNameDraftToken else ::resolvePathDraftToken
+                token(item.toDomainDraft(), preview.plan.resolvedCells, previewTime,
+                    NamingFormatDefaults.DATE_FORMAT_DEFAULT, NamingFormatDefaults.TIME_FORMAT_PREVIEW_COMPACT)
+            },
             onSaveModeChange = session::commitSaveModeChange,
             onCounterPaddingChange = session::commitCounterPaddingChange,
             onNextCounterChange = { next -> counterController.edit(session, next) },
@@ -940,9 +955,7 @@ fun TableEditorV2Screen(
             onResetCounter = { showCounterResetDialog = true },
             onManualPreview = { isFileName, index, value ->
                 val source = if (isFileName) saveRulesDraft.fileNameItems else saveRulesDraft.pathItems
-                val pendingItems = source.filterNotNull().mapIndexed { i, item ->
-                    if (i == index) item.copy(value = value) else item
-                }.let { it + List((source.size - it.size).coerceAtLeast(0)) { null } }
+                val pendingItems = updateRuleSlots(source, index, MockRuleItem(MockRuleSourceType.MANUAL, value))
                 val pendingRules = if (isFileName) saveRulesDraft.copy(fileNameItems = pendingItems)
                     else saveRulesDraft.copy(pathItems = pendingItems)
                 val pendingTemplate = applyMockSaveRulesDraft(session.finalTemplateForSave(), pendingRules)
@@ -954,7 +967,7 @@ fun TableEditorV2Screen(
                     fnDelim = NamingFormatDefaults.FILE_NAME_DELIMITER,
                     counterDigits = session.draftCounterPadding,
                     usedCounter = preview.previewNaming.usedCounter,
-                    now = Date(),
+                    now = previewTime,
                     dateFormat = NamingFormatDefaults.DATE_FORMAT_DEFAULT,
                     timeFormat = NamingFormatDefaults.TIME_FORMAT_PREVIEW_COMPACT,
                 )
@@ -1067,7 +1080,7 @@ fun TableEditorV2Screen(
 
 
 @Composable
-private fun CompactHistoryButton(icon: ImageVector, contentDescription: String,
+internal fun CompactHistoryButton(icon: ImageVector, contentDescription: String,
     enabled: Boolean, onClick: () -> Unit) {
     IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(40.dp).tutorialTarget("table.history.$contentDescription")) {
         Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(18.dp),

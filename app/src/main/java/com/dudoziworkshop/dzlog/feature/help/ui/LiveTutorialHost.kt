@@ -65,7 +65,7 @@ internal fun LiveTutorialHost(
     val demo = remember(location) { Animatable(0f) }
     val hasDemo = (areaId == "camera" && page.id !in setOf("recent", "details")) ||
         (areaId == "table-detail" && sessionId == "style" && page.id.startsWith("style/")) ||
-        (areaId == "saving" && page.id in setOf("filename/order", "filename/remove"))
+        (areaId == "saving" && page.id == "filename/order")
     LaunchedEffect(location, replay) {
         demo.snapTo(0f)
         if (hasDemo) {
@@ -358,13 +358,13 @@ private fun tutorialTarget(location: TutorialLocation, parent: String): String =
         "filename" -> "saving.menu.filename"
         "folder" -> "saving.menu.folder"
         "counter" -> "saving.menu.counter"
-        "filename/open", "filename/preview" -> "saving.preview.현재 파일명"
+        "filename/open" -> "saving.preview.현재 파일명"
         "folder/open" -> "saving.preview.현재 저장 위치"
         "counter/open", "counter/next" -> "saving.next"
-        "filename/sources", "filename/copy", "folder/add", "folder/copy",
+        "filename/sources", "folder/add" -> "saving.add"
+        "filename/preview", "filename/edit", "filename/remove", "filename/copy", "folder/copy",
         "counter/input", "counter/reset" -> "guide.dialog"
-        "filename/parts", "filename/remove", "folder/parts" -> "saving.rules.first"
-        "filename/edit" -> "saving.rules.value"
+        "filename/parts", "folder/parts" -> "saving.rules.first"
         "filename/order" -> "saving.rules.handle"
         "counter/digits" -> "saving.digits"
         "counter/sync" -> "saving.sync"

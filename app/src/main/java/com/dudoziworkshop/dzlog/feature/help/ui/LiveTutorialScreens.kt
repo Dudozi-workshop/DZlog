@@ -91,18 +91,6 @@ internal fun LiveTutorialScreens(location: TutorialLocation, template: TableTemp
                         styleState = style, openSaveSettingsInitially = location.areaId == "saving",
                         onSave = { _, _, _, _, _, _, _, _ -> false }, onBack = {},
                         templateName = if (location.areaId == "saving") "예시 양식" else templateName)
-                    if (location.areaId == "saving" && location.pageId in setOf("folder/add", "filename/sources")) {
-                        // Reuse the real source choices in a separate read-only overlay.
-                        // Neither the editor nor its scrolling content is repositioned.
-                        com.dudoziworkshop.dzlog.ui.common.DDZBottomSheet(
-                            title = if (location.pageId == "folder/add") "폴더 추가" else "구성요소 추가",
-                            onDismiss = {},
-                        ) {
-                            com.dudoziworkshop.dzlog.ui.table.mock.SaveRuleSourceChoiceButtons(
-                                onSelect = {},
-                            )
-                        }
-                    }
                 }
             }
         }

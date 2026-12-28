@@ -1,5 +1,7 @@
 package com.dudoziworkshop.dzlog.ui.table.mock
 
+import com.dudoziworkshop.dzlog.ui.theme.EditorCategoryTone
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -73,8 +75,8 @@ internal fun TableEditorDateFormatSheet(
                     onClick = { onSelect(pattern) },
                     modifier = Modifier.fillMaxWidth().semantics { selected = isSelected },
                     shape = RoundedCornerShape(12.dp),
-                    color = if (isSelected) DDZColor.SelectedSoft else DDZColor.Surface,
-                    border = BorderStroke(1.dp, if (isSelected) DDZColor.SageBorder else DDZColor.Border),
+                    color = if (isSelected) EditorCategoryTone.DATE.surface else DDZColor.Surface,
+                    border = BorderStroke(1.dp, if (isSelected) EditorCategoryTone.DATE.border else DDZColor.Border),
                 ) {
                     Row(
                         modifier = Modifier.heightIn(min = 64.dp).padding(horizontal = 14.dp, vertical = 10.dp),
@@ -89,7 +91,7 @@ internal fun TableEditorDateFormatSheet(
                             )
                             Text(label, style = DDZTypography.Caption, color = DDZColor.TextSecondary)
                         }
-                        if (isSelected) Icon(Icons.Default.Check, "현재 선택", tint = DDZColor.SelectedDark)
+                        if (isSelected) Icon(Icons.Default.Check, "현재 선택", tint = EditorCategoryTone.DATE.ink)
                     }
                 }
             }

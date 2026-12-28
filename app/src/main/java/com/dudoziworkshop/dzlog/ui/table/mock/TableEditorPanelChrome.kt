@@ -1,5 +1,7 @@
 package com.dudoziworkshop.dzlog.ui.table.mock
 
+import com.dudoziworkshop.dzlog.ui.theme.editorTone
+
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -149,14 +151,16 @@ internal fun TableEditorCellInfoRow(
             )
         }
 
+        val tone = cell.type.toDomainDataType().editorTone()
         if (!compactInput) Surface(
             onClick = { showTypePicker = true },
             enabled = enabled,
             shape = RoundedCornerShape(8.dp),
-            color = colors.Surface,
+            color = tone.surface,
+            contentColor = tone.ink,
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 2.dp, vertical = 13.dp),
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
