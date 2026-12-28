@@ -71,6 +71,7 @@ internal fun TableEditorSaveDetailScreen(
     onResetCounter: () -> Unit,
     onManualPreview: (Boolean, Int, String) -> NamingSlotPreview,
     onDraftChange: (MockSaveRulesDraft) -> Unit,
+    photoOnly: Boolean = false,
 ) {
     var showCounterInput by remember { mutableStateOf(false) }
     var counterInputDraft by remember(nextCounter) { mutableStateOf(nextCounter.toString()) }
@@ -132,7 +133,9 @@ internal fun TableEditorSaveDetailScreen(
                         otherItems = other.filterNotNull(),
                         fileNamePreview = fileNamePreview,
                         pathPreview = pathPreview,
-                        counter = ruleCounterLabel(fileNamePreview, previewCounter),
+                        counter = if (photoOnly) formatMockCounter(nextCounter, counterPadding)
+                            else ruleCounterLabel(fileNamePreview, previewCounter),
+                        photoOnly = photoOnly,
                         cells = cells, rows = rows, cols = cols,
                         onSelectTab = { targetFile ->
                             onOpenDetail(if (targetFile) TableEditorSaveDetail.FILE_NAME else TableEditorSaveDetail.SAVE_PATH)
@@ -176,7 +179,7 @@ internal fun TableEditorSaveDetailScreen(
                 }
 
                 TableEditorSaveDetail.AUTO_NUMBER -> {
-                    Text("다음 번호", style = DDZTypography.SettingLabel, color = DDZColor.TextPrimary)
+                    Text(if (photoOnly) "이 사진의 번호" else "다음 번호", style = DDZTypography.SettingLabel, color = DDZColor.TextPrimary)
                     Row(
                         modifier = Modifier.fillMaxWidth().tutorialTarget("saving.next"),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -237,10 +240,15 @@ internal fun TableEditorSaveDetailScreen(
                         value = formatMockCounter(nextCounter, counterPadding),
                     )
 
+                    if (photoOnly) {
+                        Text("이 사진에만 사용하는 번호예요. 촬영 순번은 유지됩니다.",
+                            style = DDZTypography.Secondary, color = DDZColor.TextSecondary)
+                    }
                     DDZSettingRow(
                         label = "번호 동기화",
                         modifier = Modifier.tutorialTarget("saving.sync"),
-                        value = "저장된 사진의 마지막 번호 다음 값으로 맞춥니다.",
+                        value = if (photoOnly) "사진의 촬영일과 저장 규칙으로 다음 번호를 조회합니다."
+                            else "저장된 사진의 마지막 번호 다음 값으로 맞춥니다.",
                         onClick = if (isCounterBusy) null else onSyncCounter,
                     )
                     if (!counterStatus.isNullOrBlank()) {

@@ -25,6 +25,7 @@ import com.dudoziworkshop.dzlog.ui.theme.DDZColor
 internal fun TableEditorCellTypeSheet(
     selectedType: TableEditorCellType,
     onSelect: (TableEditorCellType) -> Unit,
+    counterDisabledReason: String? = null,
     onDismiss: () -> Unit,
 ) {
     DDZBottomSheet(title = "셀 종류", onDismiss = onDismiss) {
@@ -42,6 +43,7 @@ internal fun TableEditorCellTypeSheet(
                         val isSelected = type == selectedType
                         DDZButton(
                             text = type.label + if (isSelected) " ✓" else "",
+                        enabled = type != TableEditorCellType.COUNTER || counterDisabledReason == null,
                             leadingIcon = type.choiceIcon(),
                             modifier = Modifier.weight(1f).semantics { selected = isSelected },
                             minHeight = 52.dp,
@@ -54,6 +56,11 @@ internal fun TableEditorCellTypeSheet(
                         )
                     }
                 }
+            }
+            if (counterDisabledReason != null) {
+                androidx.compose.material3.Text(counterDisabledReason,
+                    color = DDZColor.TextSecondary,
+                    style = com.dudoziworkshop.dzlog.ui.theme.DDZTypography.Secondary)
             }
         }
     }

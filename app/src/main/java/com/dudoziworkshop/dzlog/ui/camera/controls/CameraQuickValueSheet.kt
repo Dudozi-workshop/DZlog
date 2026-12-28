@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -59,6 +60,9 @@ import com.dudoziworkshop.dzlog.feature.table.policy.QuickEditSelectionMemory
 import com.dudoziworkshop.dzlog.feature.table.editor.TableEditorTextFavoritesViewModel
 import com.dudoziworkshop.dzlog.ui.table.mock.TableEditorTextFavoriteStar
 import com.dudoziworkshop.dzlog.ui.table.mock.TableEditorTextFavoritesRow
+import com.dudoziworkshop.dzlog.ui.table.mock.TableEditorCellTypeSheet
+import com.dudoziworkshop.dzlog.ui.table.mock.toDomainDataType
+import com.dudoziworkshop.dzlog.ui.table.mock.toTableEditorCellType
 import com.dudoziworkshop.dzlog.feature.table.render.TableRenderStyle
 import com.dudoziworkshop.dzlog.ui.common.DDZCellTypeIcons
 import com.dudoziworkshop.dzlog.ui.common.input.decimalInputOrPrevious
@@ -181,7 +185,8 @@ internal fun CameraQuickValueSheet(
         val phrases = PhraseResolver.resolveSelectedTextByCellId(previewTemplate.cells, previewTemplate.phraseSets, phraseCursor)
         val resolved = resolver.plan(previewTemplate.cells, now,
             TableResolver.Config(counterDigits, NamingFormatDefaults.DATE_FORMAT_DEFAULT, NamingFormatDefaults.TIME_FORMAT_CAPTURE_DEFAULT),
-            counterSeedOverride = previewCounter, selectedPhraseTextByCellId = phrases).resolvedCells
+            counterSeedOverride = previewCounter, selectedPhraseTextByCellId = phrases,
+            phraseSets = previewTemplate.phraseSets).resolvedCells
         if (previewCounter != null) resolved else resolved.map {
             if (it.type == TableCellDataType.COUNTER) it.copy(resolvedText = "", isEmpty = true) else it
         }
@@ -359,9 +364,30 @@ internal fun CameraQuickValueSheet(
                             val previous = adjacentQuickCellId(cells, selected.cellId, -1)
                             val next = adjacentQuickCellId(cells, selected.cellId, 1)
                             var showCounterInfo by remember(selected.cellId) { mutableStateOf(false) }
+                            var showType by remember(selected.cellId) { mutableStateOf(false) }
+                            if (showType && !switching && !readOnlyGuide) {
+                                TableEditorCellTypeSheet(
+                                    selectedType = selected.dataType.toTableEditorCellType(),
+                                    counterDisabledReason = if (links.count > 0)
+                                        "자동번호로 바꾸려면 저장설정에서 이 셀의 파일명·경로 연결을 먼저 해제하세요." else null,
+                                    onDismiss = { showType = false },
+                                    onSelect = { type ->
+                                        val updated = changeQuickCellType(draft.template, selected.cellId, type.toDomainDataType())
+                                        if (updated != draft.template) {
+                                            val value = updated.cells.first { it.cellId == selected.cellId }.toEditableText()
+                                            values[selected.cellId] = TextFieldValue(value, TextRange(value.length))
+                                            draft.template = updated
+                                            draft.dirty = true
+                                            expanded = false
+                                        }
+                                        showType = false
+                                    },
+                                )
+                            }
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 val tone = selected.dataType.editorTone()
-                                Surface(color = tone.surface, contentColor = tone.ink,
+                                Surface(onClick = { inputDone(); showType = true }, enabled = !switching && !readOnlyGuide,
+                                    color = tone.surface, contentColor = tone.ink,
                                     shape = RoundedCornerShape(8.dp)) {
                                     Row(Modifier.padding(horizontal = 5.dp, vertical = 5.dp),
                                         verticalAlignment = Alignment.CenterVertically) {
@@ -383,6 +409,8 @@ internal fun CameraQuickValueSheet(
                                             else -> "텍스트"
                                         }, style = DDZTypography.Secondary,
                                             modifier = Modifier.padding(horizontal = DDZSpacing.xs))
+                                        if (!readOnlyGuide) Icon(Icons.Default.KeyboardArrowDown, "셀 종류 변경",
+                                            modifier = Modifier.size(DDZLayout.QuickInput.Icon))
                                     }
                                 }
                                 if (selected.dataType == TableCellDataType.COUNTER) {

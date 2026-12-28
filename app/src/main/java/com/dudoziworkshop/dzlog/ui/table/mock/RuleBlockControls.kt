@@ -121,6 +121,7 @@ internal fun RuleTabs(
 @Composable
 internal fun RuleBlocks(
     items: List<MockRuleItem>, values: List<String>, file: Boolean, counter: String,
+    photoOnly: Boolean = false,
     onEdit: (Int) -> Unit, onMove: (Int, Int) -> Unit, onCounter: () -> Unit,
 ) {
     val bounds = remember(items) { mutableMapOf<Int, Rect>() }
@@ -202,7 +203,7 @@ internal fun RuleBlocks(
                 if (file) Row(verticalAlignment = Alignment.CenterVertically) {
                     RuleChip(counter, EditorCategoryTone.NEUTRAL, DDZCellTypeIcons.AutoNumber,
                         description = "자동번호 $counter", onClick = onCounter)
-                    Text(".jpg", style = DDZTypography.Caption, color = DDZColor.TextSecondary)
+                    Text(if (photoOnly) "_표.jpg" else ".jpg", style = DDZTypography.Caption, color = DDZColor.TextSecondary)
                 }
             }
         }

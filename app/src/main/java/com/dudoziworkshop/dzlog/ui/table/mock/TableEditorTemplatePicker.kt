@@ -35,10 +35,11 @@ internal fun TableEditorTemplatePicker(
     onDismiss: () -> Unit,
     onSelect: (String) -> Unit,
     tutorialDemo: Boolean = false,
+    photoOnly: Boolean = false,
 ) {
     DDZBottomSheet(title = "템플릿 교체", onDismiss = onDismiss) {
         Text(
-            "교체한 템플릿은 상단 저장을 누르면 촬영에 적용돼요.",
+            if (photoOnly) "교체한 표는 이 사진에만 적용돼요. 실행 취소로 되돌릴 수 있어요." else "교체한 템플릿은 상단 저장을 누르면 촬영에 적용돼요.",
             color = DDZColor.TextSecondary,
             fontSize = 12.sp,
             modifier = Modifier.padding(bottom = 12.dp),

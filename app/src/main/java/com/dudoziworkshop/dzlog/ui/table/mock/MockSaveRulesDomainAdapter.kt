@@ -295,7 +295,7 @@ internal fun applyMockSaveRulesDraft(
     )
 }
 
-private fun TableCellDataType.toTableEditorCellType(): TableEditorCellType =
+internal fun TableCellDataType.toTableEditorCellType(): TableEditorCellType =
     when (this) {
         TableCellDataType.TEXT -> TableEditorCellType.TEXT
         TableCellDataType.NUMBER -> TableEditorCellType.NUMBER

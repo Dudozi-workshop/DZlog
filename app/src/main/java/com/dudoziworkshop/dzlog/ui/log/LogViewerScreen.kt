@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.TableChart
 import com.dudoziworkshop.dzlog.ui.common.DDZAlertDialog as AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -120,6 +121,7 @@ fun LogViewerScreen(
     isQuickResultsViewer: Boolean = false,
     quickResultDeleteItemsByDisplayedUri: Map<String, List<MediaImageItem>> = emptyMap(),
     onSessionMediaChanged: (Set<Long>, Boolean) -> Unit = { _, _ -> },
+    photoEditor: (@Composable (MediaImageItem, (MediaImageItem?) -> Unit) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val tourLocation = LocalTutorialLocation.current
@@ -140,6 +142,7 @@ fun LogViewerScreen(
     var deleteItem by remember { mutableStateOf<MediaImageItem?>(null) }
     var pendingViewerIndex by remember { mutableStateOf<Int?>(null) }
     var emptyAfterOperation by remember { mutableStateOf(false) }
+    var editingPhoto by remember { mutableStateOf<MediaImageItem?>(null) }
     val operationLocked = deleteItem != null || moveItem != null || originalLoading
     BackHandler(enabled = originalPreview != null && !operationLocked) { originalPreview = null }
     BackHandler(enabled = operationLocked) { /* The active operation owns dismissal. */ }
@@ -267,6 +270,20 @@ fun LogViewerScreen(
         if (filmstripExpanded && uiVisible && !filmstripDriven && pagerState.settledPage in items.indices) {
             filmstripListState.animateScrollToItem(pagerState.settledPage)
         }
+    }
+
+    val source = editingPhoto
+    if (source != null && photoEditor != null) {
+        photoEditor(source) { saved ->
+            editingPhoto = null
+            // A copy is independent of the capture stack and its undo history.
+            if (saved != null && !isQuickResultsViewer &&
+                saved.relativePath.trimEnd('/') == relativePath.trimEnd('/')) {
+                pendingViewerIndex = pagerState.currentPage + 1
+                onItemsReloaded(listOf(saved) + items)
+            }
+        }
+        return
     }
 
     Box(
@@ -436,6 +453,9 @@ fun LogViewerScreen(
                             }
                         },
                         isFavorite = currentItem?.id?.let(favoriteIds::contains) == true,
+                                onTable = if (photoEditor == null || guidePage != null) null else ({
+                                    if (!operationLocked) editingPhoto = currentItem
+                                }),
                         onShare = {
                             if (guidePage != null || operationLocked) return@ViewerBottomPill
                             val item = currentItem ?: return@ViewerBottomPill
@@ -715,6 +735,7 @@ private fun ViewerBottomPill(
     enabled: Boolean,
     onFavorite: () -> Unit,
     isFavorite: Boolean,
+    onTable: (() -> Unit)?,
     onShare: () -> Unit,
     onInfo: () -> Unit,
     onDelete: () -> Unit,
@@ -724,8 +745,8 @@ private fun ViewerBottomPill(
             // 정책 변경: 전체 하단 바 대신 버튼 그룹만 pill 배경으로 강조한다.
             .clip(RoundedCornerShape(999.dp))
             .background(Color.Black.copy(alpha = 0.5f))
-            .padding(horizontal = 18.dp, vertical = DDZLayout.Spacing.XS),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(horizontal = if (onTable == null) 18.dp else 10.dp, vertical = DDZLayout.Spacing.XS),
+        horizontalArrangement = Arrangement.spacedBy(if (onTable == null) 14.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onFavorite, enabled = enabled, modifier = Modifier.tutorialTarget("gallery.viewer-favorite")) {
@@ -734,6 +755,11 @@ private fun ViewerBottomPill(
                 contentDescription = if (isFavorite) "즐겨찾기 해제" else "즐겨찾기 추가",
                 tint = if (isFavorite) Color(0xFFFF5C7A) else Color.White
             )
+        }
+        if (onTable != null) {
+            IconButton(onClick = onTable, enabled = enabled) {
+                Icon(Icons.Default.TableChart, contentDescription = "표 합성", tint = Color.White)
+            }
         }
         IconButton(onClick = onShare, enabled = enabled, modifier = Modifier.tutorialTarget("gallery.viewer-share")) {
             Icon(Icons.Default.Share, contentDescription = "공유", tint = Color.White)

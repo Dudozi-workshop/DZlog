@@ -38,6 +38,7 @@ internal fun TableEditorSaveSettingsPanel(
     nextCounter: Int,
     onOpenDetail: (TableEditorSaveDetail) -> Unit,
     modifier: Modifier = Modifier,
+    photoOnly: Boolean = false,
 ) {
     val showSavingExample = LocalTutorialReadOnly.current &&
         LocalTutorialLocation.current?.areaId == "saving"
@@ -66,7 +67,7 @@ internal fun TableEditorSaveSettingsPanel(
         Box(Modifier.fillMaxWidth().tutorialTarget("saving.menu.counter")) { TableEditorSettingRow(
             label = "자동번호",
             leadingIcon = DDZCellTypeIcons.AutoNumber,
-            value = "다음 ${formatMockCounter(nextCounter, counterPadding)} · ${counterPaddingLabel(counterPadding)}",
+            value = (if (photoOnly) "이 사진 " else "다음 ") + "${formatMockCounter(nextCounter, counterPadding)} · ${counterPaddingLabel(counterPadding)}",
             onClick = { onOpenDetail(TableEditorSaveDetail.AUTO_NUMBER) },
             compact = true,
         ) }

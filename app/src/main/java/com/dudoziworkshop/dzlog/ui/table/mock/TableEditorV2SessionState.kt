@@ -27,6 +27,7 @@ internal class TableEditorV2SessionState(
     includeFilenameInCounterScope: Boolean,
     initialSaveMode: SaveMode = SaveMode.BOTH,
     initialCounterPadding: Int = 0,
+    private val photoOnly: Boolean = false,
 ) {
     var draftTemplateState by mutableStateOf(initialTemplateState)
         private set
@@ -209,6 +210,7 @@ internal class TableEditorV2SessionState(
     }
 
     private fun invalidateCounterDraft() {
+        if (photoOnly) return
         draftNextCounter = null
         draftUsesAutoNext = true
     }

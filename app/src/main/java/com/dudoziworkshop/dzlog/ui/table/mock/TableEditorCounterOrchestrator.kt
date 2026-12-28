@@ -45,17 +45,18 @@ internal class TableEditorCounterOrchestrator {
         }
     }
 
-    suspend fun sync(context: Context, session: TableEditorV2SessionState) {
+    suspend fun sync(context: Context, session: TableEditorV2SessionState, photoTime: Date? = null) {
         if (busy) return
         val snapshot = streamSnapshot(session)
         busy = true
         try {
             val next = SaveSettingsCounterController.readSavedImageNext(context, session.finalTemplateForSave(),
                 snapshot.saveMode, snapshot.counterPadding, snapshot.includePathInCounterScope,
-                snapshot.includeFilenameInCounterScope)
+                snapshot.includeFilenameInCounterScope, captureNow = photoTime ?: Date())
             if (snapshot == streamSnapshot(session)) {
-                session.commitNextCounterChange(next, usesAutoNext = true)
-                status = "저장 이력 기준으로 ${formatMockCounter(next, snapshot.counterPadding)}부터 이어집니다."
+                session.commitNextCounterChange(next, usesAutoNext = photoTime == null)
+                status = if (photoTime != null) "저장 이력에서 이 사진의 번호만 가져왔습니다."
+                else "저장 이력 기준으로 ${formatMockCounter(next, snapshot.counterPadding)}부터 이어집니다."
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -71,9 +72,9 @@ internal class TableEditorCounterOrchestrator {
         status = null
     }
 
-    fun reset(session: TableEditorV2SessionState) {
+    fun reset(session: TableEditorV2SessionState, photoOnly: Boolean = false) {
         session.commitNextCounterChange(1, usesAutoNext = false)
-        status = "다음 번호를 ${formatMockCounter(1, session.draftCounterPadding)}로 변경했습니다."
+        status = if (photoOnly) "이 사진의 번호를 1로 변경했습니다." else "다음 번호를 ${formatMockCounter(1, session.draftCounterPadding)}로 변경했습니다."
     }
 }
 

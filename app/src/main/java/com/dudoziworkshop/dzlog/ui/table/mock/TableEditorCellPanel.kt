@@ -77,6 +77,7 @@ internal fun TableEditorCellUiModelEditor(
     requestInputFocus: Boolean = false,
     onInputFocusHandled: () -> Unit = {},
     modifier: Modifier = Modifier,
+    photoOnly: Boolean = false,
 ) {
     val favoriteActionsEnabled = !LocalTutorialReadOnly.current
     val cellKey = editorCellStateKey(cell)
@@ -203,7 +204,7 @@ internal fun TableEditorCellUiModelEditor(
                                             onValueChange(digits)
                                         }
                                     },
-                                    label = "시작 번호",
+                                    label = if (photoOnly) "이 사진의 번호" else "시작 번호",
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 )
                                 DDZButton(
@@ -242,7 +243,7 @@ internal fun TableEditorCellUiModelEditor(
                         enabled = favoriteActionsEnabled,
                     )
                     TableEditorCellType.COUNTER -> Text(
-                        "촬영 성공 후 다음 번호로 증가합니다.", color = DDZColor.TextMuted,
+                        if (photoOnly) "저장설정과 같은 번호를 사용합니다." else "촬영 성공 후 다음 번호로 증가합니다.", color = DDZColor.TextMuted,
                         style = DDZTypography.Caption,
                     )
                     TableEditorCellType.DATE -> TableEditorSettingRow(

@@ -50,8 +50,10 @@ internal object SaveSettingsCounterController {
         counterPadding: Int,
         includePathInScope: Boolean,
         includeFilenameInScope: Boolean,
+        captureNow: Date = Date(),
     ): Int {
         val request = buildRequest(
+            captureNow = captureNow,
             phraseProgressCursor = AppSettingsStore.flow(context).first().phraseProgressCursor,
             templateState = templateState,
             saveMode = saveMode,
@@ -102,11 +104,12 @@ internal object SaveSettingsCounterController {
         counterPadding: Int,
         includePathInScope: Boolean,
         includeFilenameInScope: Boolean,
+        captureNow: Date = Date(),
     ): CounterRequest {
         val preview = buildPreview(
             PreviewInput(
                 templateState = templateState,
-                captureNow = Date(),
+                captureNow = captureNow,
                 counterDigits = counterPadding,
                 dateFormat = NamingFormatDefaults.DATE_FORMAT_DEFAULT,
                 timeFormat = NamingFormatDefaults.TIME_FORMAT_PREVIEW_COMPACT,

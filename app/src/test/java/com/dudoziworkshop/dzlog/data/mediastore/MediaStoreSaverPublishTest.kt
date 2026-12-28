@@ -11,6 +11,15 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
+import com.dudoziworkshop.dzlog.data.template.newBlankTableTemplateState
+import com.dudoziworkshop.dzlog.domain.model.MediaImageItem
+import com.dudoziworkshop.dzlog.feature.table.model.TableStyleState
+import com.dudoziworkshop.dzlog.ui.log.PhotoTableDraft
+import com.dudoziworkshop.dzlog.ui.log.PhotoTableScene
+import com.dudoziworkshop.dzlog.ui.log.loadTablePhoto
+import com.dudoziworkshop.dzlog.ui.log.saveTablePhoto
+import com.dudoziworkshop.dzlog.ui.log.tableCopyName
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.FileNotFoundException
 import org.junit.After
@@ -134,6 +143,53 @@ class MediaStoreSaverPublishTest {
         assertEquals("오_1 (4).jpg", pick(paths, setOf("오_1 (3).jpg")))
         provider.unreadable = true
         assertThrows(IllegalStateException::class.java) { pick(paths) }
+    }
+
+    @Test fun galleryCopyPublishesFullSizeWithoutWritingOrDeletingSource() = runBlocking {
+        val source = File.createTempFile("dzlog-source-", ".jpg")
+        try {
+            val bitmap = Bitmap.createBitmap(2000, 1080, Bitmap.Config.ARGB_8888)
+            source.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+            bitmap.recycle()
+            val bytes = source.readBytes()
+            val path = "Pictures/DZlog/"
+            val item = MediaImageItem(42, Uri.fromFile(source), "현장_007.jpg", path, 1735000000)
+            val photo = loadTablePhoto(context, item)
+            assertEquals(1735000000000L, photo.taken.time)
+            assertTrue(photo.fallbackTime)
+            assertTrue(photo.bitmap.width < photo.width)
+            val draft = PhotoTableDraft("a", "기록", newBlankTableTemplateState(2, 2), TableStyleState(),
+                7, 3, true, true)
+            val scene = PhotoTableScene(photo.width, photo.height, draft, draft.resolve(photo.taken, 0))
+            val name = tableCopyName(item.displayName)
+            provider.existing[path] = listOf(item.displayName, name)
+            // Route the resolver's output stream to the file associated with this provider's new row.
+            val destination = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, 71L)
+            org.robolectric.Shadows.shadowOf(context.contentResolver).registerOutputStreamSupplier(destination) {
+                provider.outputFile.outputStream()
+            }
+            val saved = saveTablePhoto(context, item, photo, scene, name, path)
+            assertEquals("현장_007_표 (1).jpg", saved.displayName)
+            assertEquals(71L, saved.id)
+            assertEquals(1, provider.publishCalls)
+            assertTrue(provider.deleted.isEmpty())
+            // Parse dimensions from the JPEG stream, independently of the path-based bitmap shadow.
+            val jpeg = androidx.exifinterface.media.ExifInterface(provider.outputFile)
+            assertEquals(2000, jpeg.getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_IMAGE_WIDTH, -1))
+            assertEquals(1080, jpeg.getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_IMAGE_LENGTH, -1))
+            org.junit.Assert.assertArrayEquals(bytes, source.readBytes())
+        } finally {
+            source.delete()
+        }
+    }
+
+    @Test fun unreadableFolderCannotBeTreatedAsAnEmptyFolder() {
+        provider.unreadable = true
+        assertThrows(IllegalStateException::class.java) {
+            com.dudoziworkshop.dzlog.ui.log.resolveCopyDestination(
+                context.contentResolver, "Pictures/DZlog/", "현장_007_표.jpg")
+        }
+        assertEquals(0, provider.publishCalls)
     }
 
     private class TestMediaProvider : ContentProvider() {

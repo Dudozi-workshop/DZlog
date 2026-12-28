@@ -1513,6 +1513,21 @@ fun AppRoot(startOnCamera: Boolean = false) {
                     relativePath = location.relativePath,
                     items = gridItems,
                     startIndex = viewerStartIndex,
+                        photoEditor = { photo, done ->
+                            val templates = tableTemplateViewModel.templates
+                            val activeId = tableTemplateViewModel.activeTemplateId
+                            val initial = remember(photo.uri) {
+                                templates.firstOrNull { it.id == activeId }?.copy(templateState = tableTemplateState)
+                                    ?: createSavedTableTemplate(
+                                        name = "현재 표",
+                                        templateState = tableTemplateState,
+                                        styleState = activeSavedTableStyle(templates, activeId),
+                                    )
+                            }
+                            com.dudoziworkshop.dzlog.ui.log.GalleryPhotoTableEditor(
+                                photo, initial, templates, appSettings, verifiedProTier, done,
+                            )
+                        },
                     onBack = {
                         screen = resolveViewerBackTarget()
                     },

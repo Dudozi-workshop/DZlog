@@ -48,6 +48,7 @@ internal fun TableEditorRuleListEditor(
     resolve: (Boolean, MockRuleItem) -> String,
     onManualPreview: (Boolean, Int, String) -> NamingSlotPreview,
     onItemsChange: (List<MockRuleItem?>) -> Unit,
+    photoOnly: Boolean = false,
 ) {
     val parts = items.filterNotNull()
     val values = parts.map { resolve(isFileName, it) }
@@ -104,7 +105,7 @@ internal fun TableEditorRuleListEditor(
         RuleTabs(isFileName, parts.size, items.size, otherItems.isNotEmpty(), onSelectTab) {
             sheet = RuleSheet.IMPORT
         }
-        RuleBlocks(parts, values, isFileName, counter,
+        RuleBlocks(parts, values, isFileName, counter, photoOnly = photoOnly,
             onEdit = { index = it; sheet = RuleSheet.BLOCK },
             onMove = { from, to -> emit(moveRule(parts, from, to)) },
             onCounter = onOpenCounter)

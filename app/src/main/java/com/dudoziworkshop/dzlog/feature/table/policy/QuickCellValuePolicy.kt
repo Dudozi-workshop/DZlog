@@ -1,6 +1,7 @@
 package com.dudoziworkshop.dzlog.feature.table.policy
 
 import com.dudoziworkshop.dzlog.domain.model.*
+import com.dudoziworkshop.dzlog.feature.table.editor.withDataType
 
 internal fun quickRootCells(template: TableTemplateState): List<TableCellState> = template.cells.filter { cell ->
     template.cells.none { other -> other.cellId != cell.cellId &&
@@ -31,6 +32,16 @@ internal fun updateQuickCellValues(template: TableTemplateState, values: Map<Str
             else -> cell
         }
     })
+
+/** A linked counter would silently disappear from both naming token lists. */
+internal fun changeQuickCellType(
+    template: TableTemplateState, cellId: String, nextType: TableCellDataType,
+): TableTemplateState {
+    val cell = quickRootCells(template).firstOrNull { it.cellId == cellId } ?: return template
+    if (cell.dataType == nextType) return template
+    if (nextType == TableCellDataType.COUNTER && quickCellLinks(template, cellId).count > 0) return template
+    return template.copy(cells = template.cells.map { if (it.cellId == cellId) it.withDataType(nextType) else it })
+}
 
 internal fun quickCellPosition(cell: TableCellState): String {
     fun range(start: Int, span: Int) = if (span <= 1) "${start + 1}" else "${start + 1}~${start + span}"

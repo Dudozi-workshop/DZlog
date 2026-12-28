@@ -163,10 +163,12 @@ fun TableEditorV2Screen(
     templates: List<SavedTableTemplate> = emptyList(),
     hasPendingTemplateSelection: Boolean = false,
     onSwitchTemplate: (String) -> Unit = {},
+    photoTime: java.util.Date? = null,
+    photoNumber: Int = 1,
 ) {
     val isolatedSavingGuide = LocalTutorialReadOnly.current &&
         LocalTutorialLocation.current?.areaId == "saving"
-    val session = remember(isolatedSavingGuide) {
+    val session = remember(isolatedSavingGuide, photoTime) {
         TableEditorV2SessionState(
             initialTemplateState = templateState,
             initialStyleState = styleState,
@@ -174,9 +176,11 @@ fun TableEditorV2Screen(
             includeFilenameInCounterScope = includeFilenameInCounterScope,
             initialSaveMode = saveMode,
             initialCounterPadding = if (isolatedSavingGuide) 3 else counterPadding,
+            photoOnly = photoTime != null,
         ).also { session ->
             // A demo-only counter never reads or changes the user's capture progress.
             if (isolatedSavingGuide) session.initializeCounterState(1, usesAutoNext = false)
+            if (photoTime != null) session.initializeCounterState(photoNumber, usesAutoNext = false)
         }
     }
     val draftTemplateState = session.draftTemplateState
@@ -267,10 +271,13 @@ fun TableEditorV2Screen(
         }
     }
 
-    val counterController = rememberTableEditorCounterOrchestrator(context, session, showSaveRules)
-    val previewTime = rememberTablePreviewTime()
+    val counterController = rememberTableEditorCounterOrchestrator(context, session, showSaveRules && photoTime == null)
+    val previewTime = photoTime ?: rememberTablePreviewTime()
     val preview = tableEditorPreview(context, session, previewTime)
-    val namingPreview = preview.previewNaming.displayName to preview.previewNaming.relativePath
+    val namingPreview = preview.previewNaming.let {
+        (if (photoTime != null) com.dudoziworkshop.dzlog.ui.log.tableCopyName(it.displayName)
+            else it.displayName) to it.relativePath
+    }
     val cells = remember(draftTemplateState, preview.plan.resolvedCells) {
         mockCellsFromTemplate(draftTemplateState, preview.plan.resolvedCells.associate { it.id to it.resolvedText })
     }
@@ -324,11 +331,11 @@ fun TableEditorV2Screen(
         containerColor = DDZColor.Background,
         topBar = {
             DDZTopBar(
-                title = "표 편집",
+                title = if (photoTime != null) "표 상세편집" else "표 편집",
                 onBack = { requestBack() },
                 actions = {
                     DDZButton(
-                        text = if (mode == MockMode.LAYOUT) "완료" else "저장",
+                        text = if (mode == MockMode.LAYOUT) "완료" else if (photoTime != null) "사진에 적용" else "저장",
                         modifier = Modifier.tutorialTarget("table.save"),
                         enabled = !saveCoordinator.isSaving,
                         minHeight = 40.dp,
@@ -604,6 +611,7 @@ fun TableEditorV2Screen(
                                 TableEditorSaveSettingsPanel(
                                     draft = saveRulesDraft,
                                     fileNamePreview = namingPreview.first,
+                                    photoOnly = photoTime != null,
                                     pathPreview = namingPreview.second,
                                     counterPadding = session.draftCounterPadding,
                                     nextCounter = session.draftNextCounter ?: 1,
@@ -622,11 +630,15 @@ fun TableEditorV2Screen(
                                 }
                                 if (selected != null) {
                                     TableEditorCellUiModelEditor(
-                                        cell = selected,
+                                        photoOnly = photoTime != null,
+                                        cell = if (photoTime != null && selected.type == TableEditorCellType.COUNTER)
+                                            selected.copy(value = (session.draftNextCounter ?: 1).toString()) else selected,
                                         phraseSets = draftTemplateState.phraseSets,
                                         textFavoritesModel = textFavoritesViewModel,
                                         onValueChange = { nextValue ->
-                                            selected.domainCellId?.let { cellId ->
+                                            if (photoTime != null && selected.type == TableEditorCellType.COUNTER) {
+                                                nextValue.toIntOrNull()?.let { counterController.edit(session, it) }
+                                            } else selected.domainCellId?.let { cellId ->
                                                 session.commitTemplateChange(
                                                     applyTableEditorCellUiModelValue(
                                                         templateState = draftTemplateState,
@@ -924,6 +936,7 @@ fun TableEditorV2Screen(
             detail = detail,
             draft = saveRulesDraft,
             fileNamePreview = namingPreview.first,
+            photoOnly = photoTime != null,
             pathPreview = namingPreview.second,
             saveMode = session.draftSaveMode,
             counterPadding = session.draftCounterPadding,
@@ -951,7 +964,7 @@ fun TableEditorV2Screen(
             onSaveModeChange = session::commitSaveModeChange,
             onCounterPaddingChange = session::commitCounterPaddingChange,
             onNextCounterChange = { next -> counterController.edit(session, next) },
-            onSyncCounter = { saveScope.launch { counterController.sync(context, session) } },
+            onSyncCounter = { saveScope.launch { counterController.sync(context, session, photoTime) } },
             onResetCounter = { showCounterResetDialog = true },
             onManualPreview = { isFileName, index, value ->
                 val source = if (isFileName) saveRulesDraft.fileNameItems else saveRulesDraft.pathItems
@@ -970,7 +983,11 @@ fun TableEditorV2Screen(
                     now = previewTime,
                     dateFormat = NamingFormatDefaults.DATE_FORMAT_DEFAULT,
                     timeFormat = NamingFormatDefaults.TIME_FORMAT_PREVIEW_COMPACT,
-                )
+                ).let { result ->
+                    if (photoTime != null && isFileName)
+                        result.copy(text = com.dudoziworkshop.dzlog.ui.log.tableCopyName(result.text))
+                    else result
+                }
             },
             onDraftChange = session::commitSaveRulesChange,
         )
@@ -979,11 +996,11 @@ fun TableEditorV2Screen(
     if (showCounterResetDialog || (tourLocation?.areaId == "saving" && tourLocation.pageId == "counter/reset")) {
         DDZConfirmDialog(
             title = "자동번호를 초기화할까요?",
-            message = "다음 번호가 ${formatMockCounter(1, session.draftCounterPadding)}로 변경됩니다. 저장된 사진의 번호는 변경되지 않습니다.",
+            message = if (photoTime != null) "이 사진에 표시할 번호만 1로 바뀝니다." else "다음 번호가 ${formatMockCounter(1, session.draftCounterPadding)}로 변경됩니다. 저장된 사진의 번호는 변경되지 않습니다.",
             confirmText = "초기화",
             dismissText = "취소",
             onConfirm = {
-                if (!readOnlyTour) counterController.reset(session)
+                if (!readOnlyTour) counterController.reset(session, photoOnly = photoTime != null)
                 showCounterResetDialog = false
             },
             onDismiss = { showCounterResetDialog = false },
@@ -1044,8 +1061,11 @@ fun TableEditorV2Screen(
 
     if (tourLocation?.areaId == "table-detail" && tourLocation.pageId == "save/decision") {
         DDZUnsavedDecisionDialog(
-            title = "변경사항을 저장할까요?",
-            message = "저장하지 않으면 이번 편집 내용은 모두 사라집니다.",
+            title = if (photoTime != null) "사진에 적용할까요?" else "변경사항을 저장할까요?",
+            message = if (photoTime != null) "이번 사진에만 적용하며 기존 템플릿은 유지됩니다."
+                else "저장하지 않으면 이번 편집 내용은 모두 사라집니다.",
+            saveText = if (photoTime != null) "사진에 적용" else "저장",
+            discardText = if (photoTime != null) "적용 안 함" else "저장 안 함",
             onCancel = {}, onDiscard = {}, onSave = {},
         )
     }
