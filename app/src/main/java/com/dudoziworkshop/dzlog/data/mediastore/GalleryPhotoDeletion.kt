@@ -26,15 +26,17 @@ class GalleryPhotoDeletion(private val resolver: ContentResolver) {
             selected: List<MediaImageItem>,
             allPhotos: List<MediaImageItem>,
             includeOriginals: Boolean,
+            verifiedOriginals: List<MediaImageItem> = emptyList(),
         ): GalleryPhotoDeletePlan {
             require(selected.isNotEmpty()) { "삭제할 사진을 선택해 주세요." }
             val snapshot = allPhotos.groupBy { it.id }
-            require(selected.all { item ->
+            val originals = if (includeOriginals) verifiedOriginals else emptyList()
+            require(originals.all { GalleryPhotoMovePolicy.isOriginalPath(it.relativePath) })
+            require((selected + originals).all { item ->
                 snapshot[item.id]?.singleOrNull()?.let {
                     it.uri == item.uri && it.displayName == item.displayName && it.relativePath == item.relativePath
                 } == true
             }) { "사진 목록이 변경됐습니다. 목록을 새로 확인해 주세요." }
-            val originals = if (includeOriginals) GalleryPhotoMovePolicy.pairedOriginals(selected, allPhotos) else emptyList()
             return GalleryPhotoDeletePlan((selected + originals).distinctBy { it.id }).also(::validate)
         }
 

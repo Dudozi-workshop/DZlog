@@ -1,5 +1,7 @@
 package com.dudoziworkshop.dzlog.data.mediastore
 
+import com.dudoziworkshop.dzlog.domain.project.CaptureRecord
+import com.dudoziworkshop.dzlog.feature.log.policy.GalleryPhotoMovePolicy
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
@@ -39,10 +41,37 @@ class GalleryPhotoDeletionTest {
         val snapshot = listOf(result, original)
         val resultOnly = GalleryPhotoDeletion.prepare(listOf(result, result), snapshot, false)
         assertEquals(listOf(result), resultOnly.items)
-        val both = GalleryPhotoDeletion.prepare(listOf(result, result), snapshot, true)
+        val record = CaptureRecord("c", null, null, 1, original.uri.toString(), result.uri.toString())
+        val verified = verifiedGalleryOriginals(listOf(result, result), snapshot, listOf(record))
+        val both = GalleryPhotoDeletion.prepare(listOf(result, result), snapshot, true, verified)
         assertEquals(1, both.resultCount)
         assertEquals(1, both.originalCount)
         assertEquals(2, both.items.size)
+    }
+
+    @Test fun duplicateNameCannotSelectAnOlderOriginalForMoveOrDeletion() {
+        val old = photo(61, "오_1.jpg", path + "original/")
+        val result = photo(71, "오_1.jpg")
+        val original = photo(72, "오_1 (2).jpg", path + "original/")
+        val snapshot = listOf(old, result, original)
+        val selected = listOf(result)
+        val record = CaptureRecord("new", null, null, 1, original.uri.toString(),
+            result.uri.toString().replace("/external/", "/external_primary/"))
+        val verified = verifiedGalleryOriginals(selected, snapshot, listOf(record))
+        assertEquals(listOf(original), verified)
+        assertEquals(listOf(result, original), GalleryPhotoDeletion.prepare(selected, snapshot, true, verified).items)
+        assertEquals(listOf(result, original),
+            GalleryPhotoMovePolicy.plan(selected, verified, "Pictures/DZlog/B/", true).items)
+        assertEquals(selected, GalleryPhotoDeletion.prepare(selected, snapshot, false, verified).items)
+        assertEquals(selected, GalleryPhotoDeletion.prepare(selected, snapshot, true).items)
+        val conflicting = record.copy(captureId = "other", resultUri = null)
+        for (records in listOf(emptyList(), listOf(record.copy(originalUri = null)), listOf(record, conflicting))) {
+            assertEquals(emptyList<MediaImageItem>(), verifiedGalleryOriginals(selected, snapshot, records))
+        }
+        for (badSnapshot in listOf(snapshot - original, snapshot + original, snapshot - result,
+            listOf(result, original.copy(relativePath = "Pictures/DZlog/other/original/")))) {
+            assertEquals(emptyList<MediaImageItem>(), verifiedGalleryOriginals(selected, badSnapshot, listOf(record)))
+        }
     }
 
     @Test fun missingSnapshotAndNonMediaUriAreRejected() {

@@ -78,6 +78,15 @@ class CaptureMediaSaveCoordinatorTest {
         assertEquals(listOf(original.uri, watermark.uri), deleted)
     }
 
+    @Test fun providerRenameDuringBothSaveRollsBackOnlyNewUris() {
+        val deleted = mutableListOf<Uri>()
+        assertThrows(IllegalStateException::class.java) {
+            CaptureMediaSaveCoordinator.save(SaveMode.BOTH,
+                { watermark }, { original.copy(displayName = "A_0001 (2).jpg") }, { deleted += it; true })
+        }
+        assertEquals(listOf(original.uri, watermark.uri), deleted)
+    }
+
     @Test
     fun empty_uri_is_never_accepted_as_saved_capture() {
         val result = runCatching { CaptureMediaSaveCoordinator.save(SaveMode.ORIGINAL_ONLY,

@@ -1,6 +1,5 @@
 package com.dudoziworkshop.dzlog.data.mediastore
 
-import com.dudoziworkshop.dzlog.domain.naming.duplicateFileName
 import com.dudoziworkshop.dzlog.R
 
 import android.content.ContentUris
@@ -22,14 +21,10 @@ class MediaStoreSaverImpl : MediaStoreSaver {
     ): SavedMedia {
         val resolver = context.contentResolver
         val normalizedRelativePath = MediaStoreQueryPolicy.normalizeRelativePath(relativePath)
-        val (resolvedName, isNameAdjusted) = resolveUniqueDisplayName(
-            resolver = resolver,
-            relativePath = normalizedRelativePath,
-            displayName = displayName
-        )
-
+        // The repository has already reserved one name for the whole capture.
+        // Never allocate suffixes independently in the result and original paths.
         val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, resolvedName)
+            put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
             put(MediaStore.Images.Media.RELATIVE_PATH, normalizedRelativePath)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -59,12 +54,18 @@ class MediaStoreSaverImpl : MediaStoreSaver {
                 }
             }
 
+            // Another app can create a colliding file between preview and insert.
+            val actualName = resolver.query(
+                uri, arrayOf(MediaStore.Images.Media.DISPLAY_NAME), null, null, null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }?.takeIf { it.isNotBlank() } ?: error("저장된 사진 이름을 확인할 수 없습니다.")
             val id = ContentUris.parseId(uri)
             return SavedMedia(
                 uri = uri,
                 mediaStoreId = id,
-                displayName = resolvedName,
-                isNameAdjusted = isNameAdjusted
+                displayName = actualName,
+                isNameAdjusted = actualName != displayName
             )
 
         } catch (e: Exception) {
@@ -79,46 +80,6 @@ class MediaStoreSaverImpl : MediaStoreSaver {
             }
             throw e
         }
-    }
-
-    private fun resolveUniqueDisplayName(
-        resolver: android.content.ContentResolver,
-        relativePath: String,
-        displayName: String
-    ): Pair<String, Boolean> {
-        if (!doesNameExist(resolver, relativePath, displayName)) {
-            return displayName to false
-        }
-
-        var suffix = 2
-        while (true) {
-            val candidate = duplicateFileName(displayName, suffix)
-            if (!doesNameExist(resolver, relativePath, candidate)) {
-                return candidate to true
-            }
-            suffix++
-        }
-    }
-
-    private fun doesNameExist(
-        resolver: android.content.ContentResolver,
-        relativePath: String,
-        displayName: String
-    ): Boolean {
-        val projection = arrayOf(MediaStore.Images.Media._ID)
-        val where = MediaStoreQueryPolicy.whereExactRelativePath(relativePath)
-        val selection = "${where.selection} AND ${MediaStore.Images.Media.DISPLAY_NAME}=?"
-        val selectionArgs = arrayOf(*where.selectionArgs, displayName)
-        resolver.query(
-            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-            projection,
-            selection,
-            selectionArgs,
-            null
-        )?.use { cursor ->
-            return cursor.moveToFirst()
-        }
-        return false
     }
 
     override fun deleteByUri(context: Context, uri: Uri): Boolean {

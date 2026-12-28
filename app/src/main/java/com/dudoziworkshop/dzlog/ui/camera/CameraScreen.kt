@@ -5,6 +5,8 @@
 
 package com.dudoziworkshop.dzlog.ui.camera
 
+import com.dudoziworkshop.dzlog.data.mediastore.resolveCaptureDisplayName
+import com.dudoziworkshop.dzlog.domain.naming.splitFileName
 import com.dudoziworkshop.dzlog.feature.help.ui.guideAspect
 import com.dudoziworkshop.dzlog.feature.help.ui.guideSaveMode
 import com.dudoziworkshop.dzlog.feature.help.ui.guidePreviewMode
@@ -446,7 +448,7 @@ fun CameraPreview(
                     // An onboarding receipt is shown only after the saved media
                     // and its matching template progress have both been committed.
                     latestFirstReceiptCallback.value(
-                        receipt.snapshot.request.displayName,
+                        receipt.savedDisplayName ?: receipt.snapshot.request.displayName,
                         receipt.snapshot.request.relativePath,
                     )
                 }
@@ -563,7 +565,38 @@ fun CameraPreview(
     )
     val captureScopeState = derivedState.captureScopeState
     val scopedCounterStream = derivedState.scopedCounterStream
-    val finalCapturePreview = derivedState.finalCapturePreview
+    val candidatePreview = derivedState.finalCapturePreview
+    val candidateName = candidatePreview?.displayName
+    val outputPaths = candidatePreview?.let {
+        capturePhysicalSavePaths(it.relativePathPreview, appSettings.saveMode)
+    }.orEmpty()
+    val reservedNames = candidateName?.let { name ->
+        val (stem, _) = splitFileName(name)
+        pendingProjection.reservedNames(outputPaths).filterTo(mutableSetOf()) {
+            it == name || it.startsWith("$stem (")
+        }
+    }.orEmpty()
+    var checkedName by remember(context, readOnlyTour, candidateName, outputPaths, reservedNames, cameraViewModel.resumeResyncTick) {
+        mutableStateOf<String?>(null)
+    }
+    LaunchedEffect(context, readOnlyTour, candidateName, outputPaths, reservedNames, cameraViewModel.resumeResyncTick) {
+        if (candidateName == null || readOnlyTour) return@LaunchedEffect
+        try {
+            checkedName = withContext(Dispatchers.IO) {
+                resolveCaptureDisplayName(
+                    context.contentResolver, outputPaths, candidateName, reservedNames,
+                )
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            android.util.Log.e("DZlogCapture", "Could not check the next capture name", error)
+            Toast.makeText(context, "저장 파일명을 확인하지 못했습니다. 번호를 동기화한 뒤 다시 시도해주세요.", Toast.LENGTH_LONG).show()
+        }
+    }
+    val finalCapturePreview = if (readOnlyTour) candidatePreview else candidatePreview?.let { preview ->
+        checkedName?.let { preview.copy(displayName = it) }
+    }
     val displayCounter = derivedState.displayCounter
     val reservationBlocked = if (followManualPhrase && displayCounter != null) {
         val key = scopedCounterStream.captureStreamKey
@@ -679,6 +712,8 @@ fun CameraPreview(
     // phrase position and naming settings are unchanged. After an edit, never
     // display a filename derived from an older template during resynchronization.
     var lastReadyDisplayName by remember(
+        manualStepOffset,
+        reservedNames,
         quickTemplateId,
         effectiveTemplate,
         appSettings.phraseProgressCursor,
@@ -736,7 +771,19 @@ fun CameraPreview(
         buildWatermarkConfig = ::buildWatermarkConfig,
     )
 
-    fun captureWithFocusControlsCollapsed() {
+    val captureReady = !readOnlyTour && !showQuickValueSheet && !reservationBlocked &&
+        finalCapturePreview != null && isCaptureReady(
+            scopeNextCounter = displayCounter,
+            capturedUri = ui.capture.capturedUri,
+            isCapturing = ui.capture.isCapturing,
+            boundImageCaptureAvailable = boundImageCapture != null,
+        ) && !undoDeleteController.isBusy && !undoPhraseSaving && !undoDeletionIncomplete &&
+        undoPathWarning == null && ui.capture.pendingPreviewCaptureId == null &&
+        !ui.capture.pendingSaveError && !ui.capture.isRecoveringPendingCaptures &&
+        ui.capture.pendingSaveCount < 3
+    fun requestCapture() {
+        if (!captureReady) return
+        ui.dismissCameraInteractions()
         ui.capture.focusControlsCollapseToken += 1
         triggerCapture()
     }
@@ -762,10 +809,7 @@ fun CameraPreview(
 
     CameraVolumeKeyEffect(
         volumeKeyAction = if (readOnlyTour || showQuickValueSheet) VolumeKeyAction.NONE else appSettings.volumeKeyAction,
-        onCapture = {
-            ui.dismissCameraInteractions()
-            captureWithFocusControlsCollapsed()
-        },
+        onCapture = ::requestCapture,
         onZoomDelta = { deltaTenths ->
             commitZoomTenths(ui.prefs.zoomRatioTenths + deltaTenths)
         }
@@ -919,21 +963,11 @@ fun CameraPreview(
                         .align(Alignment.BottomCenter)
                         .padding(bottom = threeButtonEquivalentBottomPadding)
                 ) {
-                    val canTriggerCapture = isCaptureReady(
-                        scopeNextCounter = displayCounter,
-                        capturedUri = ui.capture.capturedUri,
-                        isCapturing = ui.capture.isCapturing,
-                        boundImageCaptureAvailable = (boundImageCapture != null),
-                    )
                     CameraBottomControls(
                         scope = scope,
                         ui = ui,
                         settingsWriter = settingsWriter,
-                        captureReady = !readOnlyTour && !reservationBlocked && canTriggerCapture && !undoDeleteController.isBusy && !undoPhraseSaving && !undoDeletionIncomplete && undoPathWarning == null &&
-                            ui.capture.pendingPreviewCaptureId == null &&
-                            !ui.capture.pendingSaveError &&
-                            !ui.capture.isRecoveringPendingCaptures &&
-                            ui.capture.pendingSaveCount < 3,
+                        captureReady = captureReady,
                         latestImage = latestImage,
                         onOpenAlbum = {
                             if (ui.capture.pendingSaveCount == 0 || ui.capture.pendingSaveError) onOpenAlbum()
@@ -969,9 +1003,7 @@ fun CameraPreview(
                                 }
                             }
                         },
-                        onTriggerCapture = {
-                            if (!readOnlyTour) { ui.dismissCameraInteractions(); captureWithFocusControlsCollapsed() }
-                        },
+                        onTriggerCapture = ::requestCapture,
                         onShutterButtonTopYChange = { layout.onShutterButtonTopYChange(it) },
                         tutorialFocus = tutorialFocus,
                         onOpenQuickValues = {
@@ -1058,10 +1090,7 @@ fun CameraPreview(
                             )
                         }
                     },
-                    onTapCapture = {
-                        ui.dismissCameraInteractions()
-                        captureWithFocusControlsCollapsed()
-                    },
+                    onTapCapture = ::requestCapture,
                     modifier = Modifier
                         .matchParentSize()
                         .zIndex(80f)

@@ -21,6 +21,8 @@ internal class CapturePendingProjection {
         val counter: Int,
         val templatePatch: TablePatch,
         val followedPhraseBefore: Boolean = false,
+        val displayName: String? = null,
+        val outputPaths: List<String> = emptyList(),
     )
 
     private val pending = linkedMapOf<String, Shot>()
@@ -156,6 +158,12 @@ internal class CapturePendingProjection {
         pending.remove(id)
         return first.templatePatch
     }
+
+    @Synchronized
+    fun reservedNames(paths: List<String>): Set<String> =
+        pending.values.mapNotNullTo(mutableSetOf()) { shot ->
+            shot.displayName?.takeIf { shot.outputPaths.any(paths::contains) }
+        }
 
     @Synchronized
     fun pendingCount(): Int = pending.size

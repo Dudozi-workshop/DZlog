@@ -5,6 +5,7 @@
 
 package com.dudoziworkshop.dzlog.ui.log
 
+import com.dudoziworkshop.dzlog.data.mediastore.loadGalleryOriginals
 import com.dudoziworkshop.dzlog.ui.common.DDZButtonStyle
 import com.dudoziworkshop.dzlog.ui.common.DDZDialogAction
 import com.dudoziworkshop.dzlog.feature.help.ui.tutorialTarget
@@ -220,7 +221,7 @@ fun LogViewerScreen(
                             "촬영 세션의 원본사진이 이동되거나 삭제되었습니다."
                         }
                     } else {
-                        requireNotNull(GalleryPhotoMovePolicy.pairedOriginals(listOf(requested), snapshot).singleOrNull()) {
+                        requireNotNull(loadGalleryOriginals(context, listOf(requested), snapshot).singleOrNull()) {
                             "정확히 연결된 원본사진을 찾지 못했습니다."
                         }
                     }

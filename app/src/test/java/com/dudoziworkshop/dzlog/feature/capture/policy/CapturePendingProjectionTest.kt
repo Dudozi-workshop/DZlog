@@ -37,6 +37,17 @@ class CapturePendingProjectionTest {
             )
         )
 
+    @Test fun queuedNamesReserveOnlyOverlappingPhysicalFoldersUntilCommit() {
+        val projection = CapturePendingProjection()
+        val root = "Pictures/DZlog/A/"
+        projection.add(shot("a", 1, 1).copy(displayName = "아_1.jpg",
+            outputPaths = listOf(root, root + "original/")))
+        assertEquals(setOf("아_1.jpg"), projection.reservedNames(listOf(root + "original/")))
+        assertTrue(projection.reservedNames(listOf("Pictures/DZlog/B/")).isEmpty())
+        projection.completeFirst("a")
+        assertTrue(projection.reservedNames(listOf(root)).isEmpty())
+    }
+
     @Test fun followModeSurvivesCameraReentryAndResetsForAnotherProject() {
         val projection = CapturePendingProjection()
         assertTrue(projection.bindTemplate("t", "one"))

@@ -31,6 +31,7 @@ internal class CapturePendingStore(context: Context) {
         val snapshot: CaptureJobSnapshot,
         val imageFile: File,
         val outputUris: List<String>,
+        val savedDisplayName: String? = null,
     )
 
     internal data class RecoveryInventory(
@@ -139,7 +140,11 @@ internal class CapturePendingStore(context: Context) {
     }
 
     /** Write output URIs before advancing the counter/phrase progress. */
-    fun markMediaSaved(id: String, savedUris: List<Uri>): PendingCapture = synchronized(lock) {
+    fun markMediaSaved(
+        id: String,
+        savedUris: List<Uri>,
+        savedDisplayName: String? = null,
+    ): PendingCapture = synchronized(lock) {
         val doc = readDocument(journalFile(id))
         check(statusOf(doc) == Status.PROCESSING) { "Unexpected capture state" }
         val mode = CaptureJobSnapshotCodec.decode(doc.getJSONObject("snapshot")).request.saveMode
@@ -148,6 +153,10 @@ internal class CapturePendingStore(context: Context) {
             savedUris.none { it == Uri.EMPTY } &&
             savedUris.map(Uri::toString).distinct().size == expectedOutputs
         ) { "Incomplete or duplicated saved output set" }
+        if (savedDisplayName != null) {
+            require(savedDisplayName.isNotBlank())
+            doc.put("savedDisplayName", savedDisplayName)
+        }
         doc.put("outputs", JSONArray().apply { savedUris.forEach { put(it.toString()) } })
             .put("status", Status.SAVED_UNCOMMITTED.name)
         writeDocument(id, doc)
@@ -260,6 +269,7 @@ internal class CapturePendingStore(context: Context) {
             snapshot = CaptureJobSnapshotCodec.decode(doc.getJSONObject("snapshot")),
             imageFile = imageFile(reservation.id),
             outputUris = List(outputs.length()) { outputs.getString(it) },
+            savedDisplayName = doc.optString("savedDisplayName").takeIf { it.isNotBlank() },
         )
     }
 

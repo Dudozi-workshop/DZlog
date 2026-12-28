@@ -35,19 +35,18 @@ internal fun GalleryPhotoMoveConfirmation(
     onCancel: () -> Unit,
     onConfirm: (GalleryPhotoMovePlan) -> Unit,
 ) {
-    val originals = remember(selected, allPhotos) {
-        GalleryPhotoMovePolicy.pairedOriginals(selected, allPhotos)
-    }
+    val lookup = rememberGalleryOriginals(selected, allPhotos)
+    val originals = lookup.photos
     val readOnlyTour = LocalTutorialReadOnly.current
     val guideChoice = readOnlyTour && LocalTutorialLocation.current?.pageId == "photos/original-choice"
     // Show the real choice and final-confirmation states on successive guide pages.
-    var includeOriginals by remember(selected, destinationPath, readOnlyTour, guideChoice) {
+    var includeOriginals by remember(selected, destinationPath, readOnlyTour, guideChoice, originals) {
         mutableStateOf<Boolean?>(if (readOnlyTour) true else null)
     }
-    var finalStep by remember(selected, destinationPath, readOnlyTour, guideChoice) {
+    var finalStep by remember(selected, destinationPath, readOnlyTour, guideChoice, originals) {
         mutableStateOf(readOnlyTour && !guideChoice)
     }
-    val showFinal = originals.isEmpty() || finalStep
+    val showFinal = !lookup.checking && (originals.isEmpty() || finalStep)
     val planned = remember(selected, originals, destinationPath, includeOriginals) {
         runCatching {
             GalleryPhotoMovePolicy.plan(selected, originals, destinationPath, includeOriginals == true)
@@ -82,7 +81,10 @@ internal fun GalleryPhotoMoveConfirmation(
                     Text("선택한 사진 ${selected.size}장", style = typography.Caption,
                         color = colors.TextSecondary)
                 }
-                if (!showFinal) {
+                if (lookup.failed) Text("원본 연결을 확인할 수 없어 선택한 사진만 이동합니다.")
+                if (lookup.checking) {
+                    Text("원본 연결을 확인하고 있어요.")
+                } else if (!showFinal) {
                     Text("원본사진 ${originals.size}장도 함께 이동할까요?",
                         style = typography.Body, color = colors.TextSecondary)
                     Row(horizontalArrangement = Arrangement.spacedBy(spacing.itemGap)) {
@@ -127,7 +129,7 @@ internal fun GalleryPhotoMoveConfirmation(
                     if (showFinal) onConfirm(requireNotNull(plan)) else finalStep = true
                 },
                 modifier = Modifier.weight(1f),
-                enabled = !busy && plan != null && (showFinal || includeOriginals != null),
+                enabled = !busy && !lookup.checking && plan != null && (showFinal || includeOriginals != null),
             )
         },
     )

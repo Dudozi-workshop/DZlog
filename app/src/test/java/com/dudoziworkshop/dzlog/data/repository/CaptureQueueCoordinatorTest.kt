@@ -223,6 +223,44 @@ class CaptureQueueCoordinatorTest {
         }
     }
 
+    @Test fun firstFailureBlocksLaterShotsWithoutDiscardingTheirJpegs() = runBlocking {
+        val store = CapturePendingStore(context)
+        val input = File(context.cacheDir, "queue-order-test.jpg")
+        input.writeBytes(byteArrayOf(4, 5, 6))
+        val scope = CaptureReservationScope("Pictures/DZlog/fail/", "queue_")
+        val jobs = (1..3).map { reserveAndStage(store, scope, input) }
+        val worker = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val allowFailure = CompletableDeferred<Unit>()
+        val finished = CompletableDeferred<Unit>()
+        val attempts = Collections.synchronizedList(mutableListOf<Int>())
+        try {
+            val queue = CaptureQueueCoordinator(store, process = {
+                attempts.add(it.reservation.counter)
+                allowFailure.await()
+                throw IOException("first media write failed")
+            }, commitProgress = { _, _ -> }, scope = worker, onEvent = {
+                if (it is CaptureQueueCoordinator.Event.Settled && it.id == jobs.last().reservation.id)
+                    finished.complete(Unit)
+            })
+            jobs.forEach { assertTrue(queue.submit(it.reservation.id)) }
+            allowFailure.complete(Unit)
+            withTimeout(5000) { finished.await() }
+            assertEquals(listOf(1), attempts.toList())
+            val inventory = store.inspectRecovery()
+            assertEquals(listOf(1), inventory.needsReview.map { it.reservation.counter })
+            assertEquals(setOf(2, 3), inventory.ready.map { it.reservation.counter }.toSet())
+            assertTrue(inventory.completedAwaitingApply.isEmpty())
+            assertTrue(inventory.ready.all { it.imageFile.readBytes().contentEquals(byteArrayOf(4, 5, 6)) })
+            assertFalse(queue.submit(jobs[1].reservation.id))
+            assertEquals(0, queue.outstandingCount())
+        } finally {
+            allowFailure.complete(Unit)
+            worker.cancel()
+            input.delete()
+            cleanup(jobs.map { it.reservation.id })
+        }
+    }
+
     @Test fun failedProcessingIsQuarantinedWithoutAutomaticRetry() = runBlocking {
         val store = CapturePendingStore(context)
         val input = File(context.cacheDir, "dzlog-queue-fail-${System.nanoTime()}.jpg")

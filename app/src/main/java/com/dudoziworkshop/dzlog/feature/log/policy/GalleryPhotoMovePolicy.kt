@@ -8,15 +8,11 @@ data class GalleryPhotoMovePlan(
     val pairedOriginalCount: Int,
 )
 
-/**
- * A historical original is paired only when its exact filename occurs once in
- * both the capture directory and its immediate original/ sibling. Never guess based
- * on timestamps, suffixes or positions.
- */
 object GalleryPhotoMovePolicy {
     private const val ROOT = GalleryFolderIndexPolicy.ROOT
 
-    fun pairedOriginals(
+    // Synthetic tutorial data only. Never infer a real capture association from a name.
+    internal fun tutorialOriginals(
         selected: List<MediaImageItem>,
         allPhotos: List<MediaImageItem>,
     ): List<MediaImageItem> {

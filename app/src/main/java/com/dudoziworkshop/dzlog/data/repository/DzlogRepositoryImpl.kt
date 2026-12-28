@@ -1,5 +1,7 @@
 package com.dudoziworkshop.dzlog.data.repository
 
+import com.dudoziworkshop.dzlog.data.mediastore.resolveCaptureDisplayName
+import com.dudoziworkshop.dzlog.domain.naming.capturePhysicalSavePaths
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -133,7 +135,9 @@ class DzlogRepositoryImpl(
         val baseRel = normalizeCaptureBaseRelativePath(request.relativePath)
         val origRel = appendOriginalCaptureDirectory(baseRel)
 
-        val displayName = request.displayName
+        val displayName = resolveCaptureDisplayName(
+            context.contentResolver, capturePhysicalSavePaths(baseRel, request.saveMode), request.displayName,
+        )
         val qualityMode = request.photoQualityMode
         val jpegQuality = qualityMode.jpegQuality
         Log.d(
@@ -159,7 +163,7 @@ class DzlogRepositoryImpl(
             contentUri = saved.primary.uri,
             savedContentUris = saved.files.map { it.uri },
             displayName = saved.primary.displayName,
-            isNameAdjusted = saved.primary.isNameAdjusted,
+            isNameAdjusted = saved.primary.displayName != request.displayName,
             createdAt = System.currentTimeMillis(),
         )
         if (request.saveMode != SaveMode.ORIGINAL_ONLY) {

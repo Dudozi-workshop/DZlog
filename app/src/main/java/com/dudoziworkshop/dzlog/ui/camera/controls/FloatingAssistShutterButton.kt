@@ -1,5 +1,6 @@
 package com.dudoziworkshop.dzlog.ui.camera.controls
 
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -44,6 +45,9 @@ internal fun FloatingAssistShutterButton(
 ) {
     if (!enabled) return
 
+    // The gesture loop survives recomposition. Read the current shutter snapshot on release.
+    val latestCapture by rememberUpdatedState(onTapCapture)
+    val latestPositionChange by rememberUpdatedState(onPositionRatioChange)
     val viewConfiguration = LocalViewConfiguration.current
     val density = LocalDensity.current
     var containerWidthPx by remember { mutableFloatStateOf(0f) }
@@ -135,12 +139,12 @@ internal fun FloatingAssistShutterButton(
 
                                 if (dragged) {
                                     isDragging = false
-                                    onPositionRatioChange(
+                                    latestPositionChange(
                                         currentCenterX / containerWidthPx,
                                         currentCenterY / containerHeightPx,
                                     )
                                 } else {
-                                    onTapCapture()
+                                    latestCapture()
                                 }
                             }
                         },

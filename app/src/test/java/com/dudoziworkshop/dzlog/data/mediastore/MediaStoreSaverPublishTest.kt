@@ -121,7 +121,25 @@ class MediaStoreSaverPublishTest {
         }
     }
 
+    @Test fun sharedNameChecksBothPathsAndUnpublishedReservations() {
+        val result = "Pictures/DZlog/Test/"
+        val original = result + "original/"
+        provider.existing[original] = listOf("오_1.jpg")
+        val paths = listOf(result, original)
+        fun pick(folders: List<String>, pending: Set<String> = emptySet()) =
+            resolveCaptureDisplayName(context.contentResolver, folders, "오_1.jpg", pending)
+        assertEquals("오_1 (2).jpg", pick(paths))
+        assertEquals("오_1.jpg", pick(listOf(result)))
+        provider.existing[result] = listOf("오_1 (2).jpg", "오X1 (4).jpg")
+        assertEquals("오_1 (4).jpg", pick(paths, setOf("오_1 (3).jpg")))
+        provider.unreadable = true
+        assertThrows(IllegalStateException::class.java) { pick(paths) }
+    }
+
     private class TestMediaProvider : ContentProvider() {
+        var insertedName: String? = null
+        var unreadable = false
+        val existing = mutableMapOf<String, List<String>>()
         val outputFile: File = File.createTempFile("dzlog-publish-test-", ".jpg")
         var publishRows = 1
         var failPublish = false
@@ -135,10 +153,19 @@ class MediaStoreSaverPublishTest {
         override fun query(
             uri: Uri, projection: Array<out String>?, selection: String?,
             selectionArgs: Array<out String>?, sortOrder: String?
-        ): Cursor = MatrixCursor(requireNotNull(projection))
+        ): Cursor? {
+            if (unreadable) return null
+            return MatrixCursor(requireNotNull(projection)).apply {
+                val names = if (selectionArgs == null) listOfNotNull(insertedName)
+                    else existing[selectionArgs.first()].orEmpty()
+                names.forEach { addRow(arrayOf<Any>(it)) }
+            }
+        }
 
-        override fun insert(uri: Uri, values: ContentValues?): Uri =
-            ContentUris.withAppendedId(uri, 71L)
+        override fun insert(uri: Uri, values: ContentValues?): Uri {
+            insertedName = values?.getAsString(MediaStore.Images.Media.DISPLAY_NAME)
+            return ContentUris.withAppendedId(uri, 71L)
+        }
 
         override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
             if (uri.lastPathSegment != "71") throw FileNotFoundException(uri.toString())

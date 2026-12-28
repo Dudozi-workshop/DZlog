@@ -38,14 +38,18 @@ internal class CaptureQueueCoordinator(
     private val ids = Channel<String>(capacity = MAX_OUTSTANDING)
     private val inFlight = mutableSetOf<String>()
     private val lock = Any()
+    // Once a save becomes uncertain, later snapshots depend on an unresolved
+    // counter and table patch. Keep them READY on disk for recovery.
+    private var blockedByFailure = false
 
     private val worker = scope.launch(Dispatchers.IO) {
         for (id in ids) {
             try {
+                if (synchronized(lock) { blockedByFailure }) continue
                 val job = store.markProcessing(id)
                 notify(Event.Started(id))
                 val result = process(job)
-                store.markMediaSaved(id, result.savedContentUris)
+                store.markMediaSaved(id, result.savedContentUris, result.displayName)
                 commitProgress(job, result)
                 store.markCommitted(id)
                 // Once the full capture is committed, staging is no longer needed.
@@ -56,6 +60,7 @@ internal class CaptureQueueCoordinator(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                synchronized(lock) { blockedByFailure = true }
                 // Uncertain saves must not re-enter the ready queue automatically.
                 runCatching { store.markNeedsReview(id) }
                     .onFailure { Log.e(TAG, "Unable to mark capture for review", it) }
@@ -70,7 +75,7 @@ internal class CaptureQueueCoordinator(
 
     /** Returns false when the limit is reached, the ID is duplicated, or the worker stopped. */
     fun submit(id: String): Boolean = synchronized(lock) {
-        if (!worker.isActive || inFlight.size >= MAX_OUTSTANDING || !inFlight.add(id)) {
+        if (blockedByFailure || !worker.isActive || inFlight.size >= MAX_OUTSTANDING || !inFlight.add(id)) {
             return@synchronized false
         }
         if (ids.trySend(id).isFailure) {

@@ -1,5 +1,6 @@
 package com.dudoziworkshop.dzlog.ui.camera.controls
 
+import com.dudoziworkshop.dzlog.domain.naming.capturePhysicalSavePaths
 import android.content.Context
 import android.net.Uri
 import android.util.Log
@@ -181,6 +182,8 @@ internal fun handleCaptureClick(
                     scope = reservationScope,
                     counter = reserved.reservation.counter,
                     templatePatch = finalCapturePreview.tablePatch,
+                    displayName = req.displayName,
+                    outputPaths = capturePhysicalSavePaths(req.relativePath, req.saveMode),
                 ),
                 followPhraseAfterCapture = followPhraseAfterCapture,
             )

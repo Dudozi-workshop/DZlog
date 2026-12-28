@@ -1,5 +1,6 @@
 package com.dudoziworkshop.dzlog.data.mediastore
 
+import com.dudoziworkshop.dzlog.domain.project.CaptureRecord
 import android.content.ContentUris
 import android.provider.MediaStore
 import com.dudoziworkshop.dzlog.domain.model.MediaImageItem
@@ -24,7 +25,11 @@ class GalleryPhotoDeletionPlanTest {
     fun moreThan100ResultsAndPairedOriginalsCanBePlanned() {
         val results = (1L..151L).map { photo(it, false) }
         val originals = (1001L..1151L).map { photo(it, true) }
-        val plan = GalleryPhotoDeletion.prepare(results, results + originals, includeOriginals = true)
+        val records = results.zip(originals).map { (r, o) ->
+            CaptureRecord("capture-${r.id}", null, null, 1, o.uri.toString(), r.uri.toString())
+        }
+        val verified = verifiedGalleryOriginals(results, results + originals, records)
+        val plan = GalleryPhotoDeletion.prepare(results, results + originals, true, verified)
         assertEquals(302, plan.items.size)
         assertEquals(151, plan.resultCount)
         assertEquals(151, plan.originalCount)

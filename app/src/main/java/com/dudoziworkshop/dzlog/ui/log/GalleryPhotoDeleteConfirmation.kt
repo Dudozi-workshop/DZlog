@@ -52,19 +52,18 @@ internal fun GalleryPhotoDeleteConfirmation(
     val colors = LocalDDZColor.current
     val spacing = LocalDDZSpacing.current
     val typography = LocalDDZTypography.current
-    val originals = remember(selected, allPhotos) {
-        GalleryPhotoMovePolicy.pairedOriginals(selected, allPhotos)
-    }
-    var includeOriginals by remember(selected, allPhotos) { mutableStateOf(false) }
+    val lookup = rememberGalleryOriginals(selected, allPhotos, allowIncludeOriginals && retryPlan == null)
+    val originals = lookup.photos
+    var includeOriginals by remember(selected, allPhotos, originals) { mutableStateOf(false) }
     val readOnlyTour = LocalTutorialReadOnly.current
-    val showConfirmation = !busy && retryPlan == null && errorMessage == null
-    val prepared = remember(selected, allPhotos, includeOriginals, readOnlyTour, showConfirmation) {
+    val showConfirmation = !busy && !lookup.checking && retryPlan == null && errorMessage == null
+    val prepared = remember(selected, allPhotos, originals, includeOriginals, readOnlyTour, showConfirmation) {
         if (!showConfirmation) null else runCatching {
             if (readOnlyTour) {
                 // Tutorial media URIs are not valid MediaStore deletion targets.
-                val included = if (includeOriginals) GalleryPhotoMovePolicy.pairedOriginals(selected, allPhotos) else emptyList()
+                val included = if (includeOriginals) originals else emptyList()
                 GalleryPhotoDeletePlan((selected + included).distinctBy { it.id })
-            } else GalleryPhotoDeletion.prepare(selected, allPhotos, includeOriginals)
+            } else GalleryPhotoDeletion.prepare(selected, allPhotos, includeOriginals, originals)
         }
     }
     val plan = prepared?.getOrNull()
@@ -79,6 +78,7 @@ internal fun GalleryPhotoDeleteConfirmation(
         content = {
             Column(verticalArrangement = Arrangement.spacedBy(spacing.controlGap)) {
                 when {
+                    lookup.checking && !busy && errorMessage == null -> Text("원본 연결을 확인하고 있어요.")
                     busy -> {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -110,6 +110,7 @@ internal fun GalleryPhotoDeleteConfirmation(
                         Text(errorMessage, style = typography.Body, color = colors.Destructive)
                     }
                     else -> {
+                        if (lookup.failed) Text("원본 연결을 확인할 수 없어 선택한 사진만 삭제합니다.")
                         Text("삭제할 사진과 원본 포함 여부를 확인해 주세요.",
                             style = typography.Body, color = colors.TextSecondary)
                         GalleryFolderInfoCard(

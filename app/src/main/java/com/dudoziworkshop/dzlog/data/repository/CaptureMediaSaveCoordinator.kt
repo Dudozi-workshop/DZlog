@@ -30,6 +30,9 @@ internal object CaptureMediaSaveCoordinator {
                 SaveMode.ORIGINAL_ONLY -> saveOne(saveOriginal)
                 SaveMode.BOTH -> saveOne(saveWatermark).also { saveOne(saveOriginal) }
             }
+            check(saved.all { it.displayName == primary.displayName }) {
+                "저장 중 같은 파일명이 생겨 원본과 결과 사진의 이름이 달라졌습니다."
+            }
             return CaptureMediaSaveResult(primary, saved.toList())
         } catch (error: Exception) {
             saved.asReversed().forEach { media ->

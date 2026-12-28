@@ -14,12 +14,12 @@ class GalleryPhotoMovePolicyTest {
         MediaImageItem(id, Uri.parse("content://media/$id"), name, folder, 1)
 
     @Test
-    fun matches_only_exact_original_filename() {
+    fun tutorial_matches_only_exact_original_filename() {
         val source = photo(1, "Pictures/DZlog/A/")
         val original = photo(2, "Pictures/DZlog/A/original/")
         val unrelated = photo(3, "Pictures/DZlog/B/original/")
         assertEquals(listOf(original),
-            GalleryPhotoMovePolicy.pairedOriginals(listOf(source), listOf(source, original, unrelated)))
+            GalleryPhotoMovePolicy.tutorialOriginals(listOf(source), listOf(source, original, unrelated)))
     }
 
     @Test
@@ -28,7 +28,7 @@ class GalleryPhotoMovePolicyTest {
         val originals = listOf(photo(2, "Pictures/DZlog/A/original/"),
             photo(3, "Pictures/DZlog/A/original/"))
         assertEquals(emptyList<MediaImageItem>(),
-            GalleryPhotoMovePolicy.pairedOriginals(listOf(source), listOf(source) + originals))
+            GalleryPhotoMovePolicy.tutorialOriginals(listOf(source), listOf(source) + originals))
     }
 
     @Test
@@ -37,7 +37,7 @@ class GalleryPhotoMovePolicyTest {
         val duplicate = photo(2, "Pictures/DZlog/A/")
         val original = photo(3, "Pictures/DZlog/A/original/")
         assertEquals(emptyList<MediaImageItem>(),
-            GalleryPhotoMovePolicy.pairedOriginals(listOf(source), listOf(source, duplicate, original)))
+            GalleryPhotoMovePolicy.tutorialOriginals(listOf(source), listOf(source, duplicate, original)))
     }
 
     @Test
@@ -45,7 +45,7 @@ class GalleryPhotoMovePolicyTest {
         val source = photo(1, "Pictures/DZlog/A/")
         val original = photo(2, "Pictures/DZlog/A/original/")
         assertEquals(emptyList<MediaImageItem>(),
-            GalleryPhotoMovePolicy.pairedOriginals(listOf(source), listOf(original)))
+            GalleryPhotoMovePolicy.tutorialOriginals(listOf(source), listOf(original)))
     }
 
     @Test
@@ -54,7 +54,7 @@ class GalleryPhotoMovePolicyTest {
         val differentlyNamed = photo(2, "Pictures/DZlog/A/original/", "0001.JPG")
         val differentFolder = photo(3, "Pictures/DZlog/AA/original/", "0001.jpg")
         assertEquals(emptyList<MediaImageItem>(),
-            GalleryPhotoMovePolicy.pairedOriginals(listOf(source), listOf(source, differentlyNamed, differentFolder)))
+            GalleryPhotoMovePolicy.tutorialOriginals(listOf(source), listOf(source, differentlyNamed, differentFolder)))
     }
 
     @Test
