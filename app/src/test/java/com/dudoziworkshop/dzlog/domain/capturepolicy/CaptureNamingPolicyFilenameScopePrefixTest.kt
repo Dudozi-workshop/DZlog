@@ -8,7 +8,9 @@ import com.dudoziworkshop.dzlog.domain.model.TableCellDataType
 import com.dudoziworkshop.dzlog.domain.model.TableCellState
 import com.dudoziworkshop.dzlog.domain.model.TableEditorSlotDraft
 import com.dudoziworkshop.dzlog.domain.table.ResolvedCell
+import com.dudoziworkshop.dzlog.feature.capture.policy.CaptureUndoPathWarningPolicy
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
 import java.util.Date
@@ -16,53 +18,24 @@ import java.util.Date
 class CaptureNamingPolicyFilenameScopePrefixTest {
 
     @Test
-    fun `per phrase rotating text changes scoped counter key`() {
-        val alpha = buildResult(
-            resolvedCells = listOf(resolvedRotating("ALPHA")),
-            fileNameSlotDrafts = listOf(
-                TableEditorSlotDraft(kind = "FORMAT", label = "순환문구", formatType = "ROTATING_TEXT"),
-                null,
-                null,
-            ),
+    fun rotatingFilenameChangesCounterKeyButKeepsTheSameUndoFolder() {
+        val slots = listOf(
+            TableEditorSlotDraft(kind = "FORMAT", label = "순환문구", formatType = "ROTATING_TEXT"),
         )
-        val beta = buildResult(
-            resolvedCells = listOf(resolvedRotating("BETA")),
-            fileNameSlotDrafts = listOf(
-                TableEditorSlotDraft(kind = "FORMAT", label = "순환문구", formatType = "ROTATING_TEXT"),
-                null,
-                null,
-            ),
-        )
+        fun result(phrase: String) = buildResult(listOf(resolvedRotating(phrase)), slots)
+        fun key(result: CaptureNamingPolicy.Result) = buildScopedCounter(
+            result.counterScope,
+            includePathInScope = true,
+            includeFilenameInScope = true,
+            scanPrefix = result.scanPrefix,
+        ).captureStreamKey.prefix
 
-        val alphaScoped = buildScopedCounter(alpha.counterScope, includePathInScope = true, includeFilenameInScope = true, scanPrefix = alpha.scanPrefix)
-        val betaScoped = buildScopedCounter(beta.counterScope, includePathInScope = true, includeFilenameInScope = true, scanPrefix = beta.scanPrefix)
-
-        assertNotEquals(alphaScoped.captureStreamKey.prefix, betaScoped.captureStreamKey.prefix)
-    }
-
-    @Test
-    fun `rotating text changes scoped counter key by phrase`() {
-        val alpha = buildResult(
-            resolvedCells = listOf(resolvedRotating("ALPHA")),
-            fileNameSlotDrafts = listOf(
-                TableEditorSlotDraft(kind = "FORMAT", label = "순환문구", formatType = "ROTATING_TEXT"),
-                null,
-                null,
-            ),
-        )
-        val beta = buildResult(
-            resolvedCells = listOf(resolvedRotating("BETA")),
-            fileNameSlotDrafts = listOf(
-                TableEditorSlotDraft(kind = "FORMAT", label = "순환문구", formatType = "ROTATING_TEXT"),
-                null,
-                null,
-            ),
-        )
-
-        val alphaScoped = buildScopedCounter(alpha.counterScope, includePathInScope = true, includeFilenameInScope = true, scanPrefix = alpha.scanPrefix)
-        val betaScoped = buildScopedCounter(beta.counterScope, includePathInScope = true, includeFilenameInScope = true, scanPrefix = beta.scanPrefix)
-
-        assertNotEquals(alphaScoped.captureStreamKey.prefix, betaScoped.captureStreamKey.prefix)
+        val alpha = result("ALPHA")
+        val beta = result("BETA")
+        assertNotEquals(alpha.displayName, beta.displayName)
+        assertNotEquals(key(alpha), key(beta))
+        assertEquals(alpha.relativePath, beta.relativePath)
+        assertFalse(CaptureUndoPathWarningPolicy.requiresConfirmation(alpha.relativePath, beta.relativePath))
     }
 
     @Test

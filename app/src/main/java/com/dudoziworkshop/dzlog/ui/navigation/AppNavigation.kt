@@ -82,6 +82,7 @@ import com.dudoziworkshop.dzlog.ui.onboarding.FirstCaptureSavedResult
 import com.dudoziworkshop.dzlog.feature.table.policy.replaceActiveSavedTableTemplate
 import com.dudoziworkshop.dzlog.feature.table.policy.saveTableTemplate
 import com.dudoziworkshop.dzlog.feature.capture.policy.CapturePhraseUndoHistory
+import com.dudoziworkshop.dzlog.feature.capture.policy.UndoCapturePolicy
 import com.dudoziworkshop.dzlog.ui.camera.CameraScreen
 import com.dudoziworkshop.dzlog.ui.home.HomeScreen
 import com.dudoziworkshop.dzlog.ui.log.GalleryTab
@@ -179,15 +180,8 @@ fun AppRoot(startOnCamera: Boolean = false) {
     val quickEditSelectionMemory = remember { QuickEditSelectionMemory() }
     val cameraSessionCaptureStack = remember { mutableStateListOf<List<Uri>>() }
     val cameraPhraseUndoHistory = remember { CapturePhraseUndoHistory() }
-    // A verified gallery move/delete retires the whole capture, including its paired original.
-    // Keep the session list for results. This is not camera Undo and must not roll back progress.
     fun onGalleryMediaChanged(ids: Set<Long>) {
-        if (ids.isEmpty()) return
-        val affected = cameraSessionCaptureStack.asSequence().flatten()
-            .filter { it.lastPathSegment?.toLongOrNull()?.let(ids::contains) == true }
-            .map(Uri::toString)
-            .toList()
-        cameraPhraseUndoHistory.invalidateUndoForExistingCaptures(affected)
+        UndoCapturePolicy.invalidateGalleryChanges(cameraSessionCaptureStack, ids, cameraPhraseUndoHistory)
     }
     var quickResultsPhotos by remember { mutableStateOf<List<com.dudoziworkshop.dzlog.domain.model.MediaImageItem>>(emptyList()) }
     var quickResultsCaptures by remember { mutableStateOf<List<QuickResultCapture>>(emptyList()) }

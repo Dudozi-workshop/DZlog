@@ -1,5 +1,6 @@
 package com.dudoziworkshop.dzlog.ui.camera
 
+import com.dudoziworkshop.dzlog.feature.capture.policy.CaptureUndoPathWarningPolicy
 import com.dudoziworkshop.dzlog.feature.help.ui.LocalTutorialReadOnly
 import com.dudoziworkshop.dzlog.feature.help.ui.tutorialTarget
 import androidx.compose.foundation.background
@@ -36,7 +37,44 @@ internal data class PendingCameraUndoPathWarning(
     val currentFolder: String,
 )
 
-/** The calling screen owns deletion, consent validity and its Undo stack. */
+/** Each confirmation belongs only to the dialog that requested it. */
+internal class CameraUndoWarningState {
+    var pending by mutableStateOf<PendingCameraUndoPathWarning?>(null)
+        private set
+
+    fun cancel(warning: PendingCameraUndoPathWarning) {
+        if (pending === warning) pending = null
+    }
+
+    fun request(
+        uris: List<String>,
+        savedPath: String?,
+        currentPath: String,
+        warningsEnabled: Boolean,
+        confirmed: PendingCameraUndoPathWarning?,
+        ready: () -> Boolean,
+        canRestore: () -> Boolean,
+        onChanged: () -> Unit,
+        delete: () -> Unit,
+    ) {
+        if (pending !== confirmed) return
+        pending = null
+        if (!ready()) return
+        if ((confirmed != null && confirmed.captureUris != uris) || !canRestore()) {
+            onChanged()
+            return
+        }
+        if (confirmed == null && warningsEnabled && savedPath != null &&
+            CaptureUndoPathWarningPolicy.requiresConfirmation(savedPath, currentPath)
+        ) {
+            pending = PendingCameraUndoPathWarning(uris, savedPath, currentPath)
+            return
+        }
+        delete()
+    }
+}
+
+/** The calling screen owns deletion and its Undo stack. */
 @Composable
 internal fun CameraUndoPathWarningDialog(
     capturedFolder: String,

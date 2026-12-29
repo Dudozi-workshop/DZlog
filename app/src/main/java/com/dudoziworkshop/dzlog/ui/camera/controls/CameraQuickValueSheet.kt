@@ -80,9 +80,24 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 
-private class QuickValueDraft(initial: TableTemplateState) {
+internal class QuickValueDraft(initial: TableTemplateState) {
     var template by mutableStateOf(initial)
     var dirty = false
+
+    // Completion, lifecycle stop and disposal all use this same one-shot commit.
+    fun commit(
+        readOnly: Boolean,
+        switching: Boolean,
+        canApply: () -> Boolean,
+        apply: (TableTemplateState) -> Unit,
+    ): Boolean {
+        if (switching) return false
+        if (readOnly || !dirty) return true
+        if (!canApply()) return false
+        apply(template)
+        dirty = false
+        return true
+    }
 }
 
 /** Table-first quick editing. Input finishes typing; Complete returns to the camera. */
@@ -198,14 +213,7 @@ internal fun CameraQuickValueSheet(
         Toast.makeText(context, "사진 저장이나 취소가 끝나면 다시 시도해주세요.", Toast.LENGTH_SHORT).show()
         return false
     }
-    fun commit(): Boolean {
-        if (switching) return false
-        if (readOnlyGuide || !draft.dirty) return true
-        if (!canApplyNow()) return false
-        latestCommit.value(draft.template)
-        draft.dirty = false
-        return true
-    }
+    fun commit() = draft.commit(readOnlyGuide, switching, ::canApplyNow, latestCommit.value)
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) commit() }
         lifecycleOwner.lifecycle.addObserver(observer)

@@ -28,25 +28,28 @@ class TutorialQuickWindowTest {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
         var composed = false
         var committed = false
-        controller.get().setContent {
-            DDZTheme {
-                CompositionLocalProvider(LocalTutorialReadOnly provides true,
-                    LocalTutorialLocation provides TutorialLocation("camera", "table", "quick")) {
-                    CameraQuickValueSheet(template = guideQuickTemplate(), templateName = "기능 안내 예시",
-                        counterDigits = 4, counterSeed = 1, counterRequest = null,
-                        includePathInCounterScope = false, includeFilenameInCounterScope = false,
-                        phraseCursor = 0, now = Date(0), captureAspect = CaptureAspect.R3_4,
-                        style = TableRenderStyle(), tableWidthRatio = 40, tableHeightRatio = 20,
-                        saveMode = SaveMode.BOTH, templates = emptyList(), activeTemplateId = null,
-                        selectionMemory = QuickEditSelectionMemory(), onTemplateSelect = { _, _ -> false },
-                        onDismiss = {}, onCommit = { committed = true })
-                    SideEffect { composed = true }
+        try {
+            controller.get().setContent {
+                DDZTheme {
+                    CompositionLocalProvider(LocalTutorialReadOnly provides true,
+                        LocalTutorialLocation provides TutorialLocation("camera", "table", "quick")) {
+                        CameraQuickValueSheet(template = guideQuickTemplate(), templateName = "기능 안내 예시",
+                            counterDigits = 4, counterSeed = 1, counterRequest = null,
+                            includePathInCounterScope = false, includeFilenameInCounterScope = false,
+                            phraseCursor = 0, now = Date(0), captureAspect = CaptureAspect.R3_4,
+                            style = TableRenderStyle(), tableWidthRatio = 40, tableHeightRatio = 20,
+                            saveMode = SaveMode.BOTH, templates = emptyList(), activeTemplateId = null,
+                            selectionMemory = QuickEditSelectionMemory(), onTemplateSelect = { _, _ -> false },
+                            onDismiss = {}, onCommit = { committed = true })
+                        SideEffect { composed = true }
+                    }
                 }
             }
+            shadowOf(Looper.getMainLooper()).idleFor(2, TimeUnit.SECONDS)
+            assertTrue(composed)
+        } finally {
+            controller.pause().stop().destroy()
         }
-        shadowOf(Looper.getMainLooper()).idleFor(2, TimeUnit.SECONDS)
-        assertTrue(composed)
-        controller.pause().stop().destroy()
         assertFalse(committed)
     }
 }

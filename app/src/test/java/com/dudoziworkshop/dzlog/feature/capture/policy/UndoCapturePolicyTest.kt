@@ -1,7 +1,9 @@
 package com.dudoziworkshop.dzlog.feature.capture.policy
 
 import android.net.Uri
+import com.dudoziworkshop.dzlog.data.template.newBlankTableTemplateState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -9,6 +11,31 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class UndoCapturePolicyTest {
+
+    @Test
+    fun onlyVerifiedGalleryIdsRetireTheirPairedShots() {
+        fun photo(id: Long) = Uri.parse("content://media/external/images/media/$id")
+        val stack = mutableListOf(listOf(photo(10), photo(11)), listOf(photo(110), photo(111)))
+        val before = stack.toList()
+        val template = newBlankTableTemplateState(1, 1)
+        val history = CapturePhraseUndoHistory()
+        for (group in stack) {
+            history.record("t", group.map(Uri::toString), template, template)
+        }
+        fun eligible(i: Int) =
+            history.canUndo(stack[i].map(Uri::toString), "t", null, template)
+
+        UndoCapturePolicy.invalidateGalleryChanges(stack, emptySet(), history)
+        assertTrue(eligible(0))
+        assertTrue(eligible(1))
+        // Both pairs were selected, but only photo 11 was successfully changed.
+        UndoCapturePolicy.invalidateGalleryChanges(stack, setOf(11L, 999L), history)
+        assertFalse(eligible(0))
+        assertFalse(history.canUndo(listOf(photo(10).toString()), "t", null, template))
+        assertTrue(eligible(1))
+        assertEquals(before, stack)
+        assertFalse(history.hasIncompleteDeletion())
+    }
 
     @Test
     fun push_capture_stores_one_batch_per_capture() {

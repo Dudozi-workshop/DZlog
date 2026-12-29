@@ -1,52 +1,55 @@
 # DZlog Android 통합 검수표
 
-**2026-12-29 · 대상 소스 [0a4c01d](https://github.com/Dudozi-workshop/DZlog/commit/0a4c01da6c0db43f5df81fcaaff2f012b39dd559) · 새 검수용 APK 빌드 대기**
+**2026-12-29 · 촬영 취소·편집·갤러리 연동 · 테스트 정리 후 실행 대기**
 
-12월 28~29일 실기기 항목 22개를 같은 촬영과 사진을 활용하는 순서로 묶었다. 01~06을 먼저 확인하고 07~10까지 같은 검수본으로 진행한다. 11~12는 개발 환경에서 따로 확인한다. 이전 날짜별 검수 기록은 아래에 보존했다.
+12월 28~29일 실기기 항목 22개를 같은 촬영과 사진을 활용하는 순서로 묶었다. 01~06을 먼저 확인하고 07~10까지 같은 검수본으로 진행한다. 11~12는 개발 환경에서 따로 확인한다.
+
+## 자동 테스트 실행 범위
+
+| 선택 | 쓰는 시점 | 대상 | 소스에 선언된 수 |
+| --- | --- | --- | ---: |
+| `Core` | 파일명·번호·취소·편집 규칙 변경 중 | Robolectric을 쓰지 않는 5개 클래스 | 32 |
+| `Camera` | 촬영·갤러리·저장 연동을 바꾼 뒤 | Core와 화면·저장 관련 5개 클래스 | 45 |
+| `All` | 통합 검수와 APK 제작 전 | 필터 없이 전체 단위 테스트 실행 | 974 |
+
+`Camera`는 `Core`를 포함하고 `All`은 두 묶음을 모두 포함한다. 한 번에 필요한 범위만 실행한다. 다른 기능을 바꾸면 그 기능의 테스트도 확인한다. 기본 Gradle 전체 테스트 설정은 유지한다.
+
+프로젝트 루트에서 [Windows 실행 스크립트](../scripts/test-camera.ps1)를 사용한다. 첫 번째 명령은 기본값인 `Core`를 실행한다. `-Rerun`은 테스트 작업을 다시 실행할 때 사용한다. 출력 시간은 빌드 시간을 포함하므로 같은 환경과 옵션에서 비교한다.
+
+```powershell
+.\scripts\test-camera.ps1
+.\scripts\test-camera.ps1 -Suite Camera
+.\scripts\test-camera.ps1 -Suite All -Rerun
+```
 
 ## 이번 수정본의 검증 상태
 
-| 대상 | 확인한 내용 | 남은 일 |
+| 기준 | 확인한 내용 | 남은 일 |
 | --- | --- | --- |
-| 이전 표 합성 검수본 [7f02e9d](https://github.com/Dudozi-workshop/DZlog/commit/7f02e9d1b8338813f3c29988831eb06d14480bee) | 자동 테스트 970건 통과, 별도 설치 ID와 서명 확인 | 이후 수정 6건이 빠져 있어 이번 판정에서 제외 |
-| 수정본 소스 | 호출 관계 25건과 조건식 1,088가지 대조 | 실제 앱에서 음량키 입력과 삭제 확인창 등 화면 전환 검증 |
-| 수정본 단위 테스트 | 전체 977개 선언, 변경한 3개 클래스의 24개 중 7개 신규 | 24개 우선 실행 후 전체 테스트 실행 |
+| 이전 표 합성 검수본 [7f02e9d](https://github.com/Dudozi-workshop/DZlog/commit/7f02e9d1b8338813f3c29988831eb06d14480bee) | 970건 통과, 별도 설치 ID와 서명 확인 | 이후 변경의 판정에서 제외 |
+| 6건 수정 [0a4c01d](https://github.com/Dudozi-workshop/DZlog/commit/0a4c01da6c0db43f5df81fcaaff2f012b39dd559) | 호출 관계 25건과 조건식 1,088가지 대조 | 당시 소스 점검 기록으로 보존 |
+| 테스트 정리 후 | 183개 파일에서 974개 선언 확인. Robolectric 50개 파일의 271개 포함 | 전체 테스트 결과·소요 시간·기기 동작 확인 |
 | 수정본 APK | 빌드 미완료 | 서명·설치 ID 확인 후 실기기 검수 |
 
-Windows에서 로컬 프로세스 시작 오류 32가 발생해 수정본의 Gradle 실행 결과가 없다. 조건식 대조는 편집 잠금 1,024가지와 순환문구 상태 64가지다. 이전 빌드 통과 수, 조건식 조합 수, 신규 테스트 수는 서로 합산하지 않는다.
+Windows 프로세스 시작 오류 32로 이번 수정본은 로컬 Gradle 실행 결과가 없다. 검사 통과 수와 실제 소요 시간은 실행 후 기록한다.
 
-## 개발 확인
+### 정리한 항목
 
-| 변경한 테스트 클래스 | 전체 | 신규 | 검사 범위 | 연계 항목 |
-| --- | ---: | ---: | --- | --- |
-| [CapturePhraseUndoHistoryTest](../app/src/test/java/com/dudoziworkshop/dzlog/feature/capture/policy/CapturePhraseUndoHistoryTest.kt) | 14 | 5 | 양식·프로젝트·문구 일치, 일부 삭제 재시도, 이동한 사진·폴더 제외 | 03, 04, 11 |
-| [CameraSelectionChangePolicyTest](../app/src/test/java/com/dudoziworkshop/dzlog/feature/capture/policy/CameraSelectionChangePolicyTest.kt) | 5 | 1 | 촬영·저장·복구·미리보기·취소 중 편집 잠금 | 05, 11 |
-| [QuickCellTypeTest](../app/src/test/java/com/dudoziworkshop/dzlog/feature/table/policy/QuickCellTypeTest.kt) | 5 | 1 | 셀 종류 6개와 파일명·경로 연결 4가지 조합 | 05, 08 |
+- 파일명·카운터와 폴더 경고 검사의 중복 두 쌍을 합쳤다. 실제 파일명이 바뀌면서 폴더가 유지되는지 확인한다. 양식만 비교하는 별도 검사는 프로젝트·현재 표까지 확인하는 검사에 통합했다.
+- 덧셈 예제를 음량키 처리의 등록·해제·복귀 검사로 교체했다. 갤러리에서 일부 사진만 이동·삭제된 경우와 빠른 편집이 잠겼을 때의 초안 보존을 기존 검사에 반영했다.
+- 경고창 취소, 닫힌 창의 확인 요청, 사진·문구 변경과 중복 확인을 처리하는 코드를 검수 대상으로 분리했다. 화면에서 실제 버튼을 누르고 Android가 삭제하는 동작은 03에서 검수한다.
+- 중복 저장 요청은 첫 작업을 멈춘 상태에서 확인한다. 완료 시 남은 건수는 콜백에서 받아 테스트 본문에서 검사한다. 테스트 종료 시 작업이 끝난 뒤 임시 자료를 정리하고, 안내 창은 검사에 실패해도 닫는다.
 
-- [ ] 변경한 3개 클래스의 결과와 실패한 테스트명을 확인한다. 기존 취소 테스트 중 일부는 양식과 사진만 검사한다. 카메라가 사용하는 프로젝트·문구 상태까지 포함한 검사도 함께 통과해야 한다.
-- [ ] 같은 소스에서 전체 `testDebugUnitTest`를 실행하고 전체·실패·오류·건너뜀 수를 기록한다. 선별 실행한 24건은 전체 수에 포함한다.
-- [ ] 독립 APK 빌드 후 서명, 설치 ID, 파일 해시를 기록한다. 이전 검수본과 운영 앱의 설치 ID를 재사용하지 않는다.
+### 실행 기록
 
-<details>
-<summary>Windows에서 선별 테스트와 전체 테스트 실행</summary>
-
-프로젝트 루트에서 아래 순서로 실행한다. `guard29`는 이번 검수용 태그 예시다. 선별 실행 결과를 기록한 뒤 전체 검사를 실행한다.
-
-```powershell
-.\gradlew.bat :app:testDebugUnitTest -PdzlogStandaloneQa=true -PdzlogQaInstanceTag=guard29 `
-    --tests '*CapturePhraseUndoHistoryTest' `
-    --tests '*CameraSelectionChangePolicyTest' `
-    --tests '*QuickCellTypeTest'
-
-.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug -PdzlogStandaloneQa=true -PdzlogQaInstanceTag=guard29
-```
-
-</details>
+- [ ] `Camera` 실행 결과와 소요 시간을 기록한다. 저장 대기열·안내 창·셔터·음량키 검사를 각각 실행한 경우와 함께 실행한 경우의 실패 여부를 비교한다.
+- [ ] `All`을 실행하고 테스트 보고서에서 전체·실패·오류·건너뜀 수와 오래 걸린 클래스를 확인한다. 이전 실행의 캐시 사용 여부를 같이 남긴다.
+- [ ] `.\gradlew.bat :app:assembleDebug -PdzlogStandaloneQa=true -PdzlogQaInstanceTag=guard29` 실행 후 독립 설치 ID, 서명과 파일 해시를 확인한다.
 
 <details>
-<summary>2026-12-29 자동 테스트 점검 결과 · 중복과 누락, 재현이 필요한 항목</summary>
+<summary>정리 전 자동 테스트 점검 기록 · c52fdfd</summary>
 
-검토 기준은 `c52fdfd`의 `app/src/test` 전체다. Kotlin 파일 183개에서 서로 다른 테스트 메서드 977개를 확인했다. 그중 49개 파일의 269개 메서드가 Robolectric을 사용한다. 이 숫자는 소스에서 센 선언 수다. 이 버전에서 Gradle을 실행한 결과는 아직 없다. `app/src/androidTest`에는 별도 기기 테스트가 없다.
+아래는 정리 전 상태다. 현재 검사 범위는 위 표에서 확인한다. 검토 기준은 `c52fdfd`의 `app/src/test` 전체다. Kotlin 파일 183개에서 서로 다른 테스트 메서드 977개를 확인했다. 그중 49개 파일의 269개 메서드가 Robolectric을 사용한다. 이 숫자는 소스에서 센 선언 수다. 이 버전에서 Gradle을 실행한 결과는 아직 없다. `app/src/androidTest`에는 별도 기기 테스트가 없다.
 
 #### 우선 보강할 동작
 

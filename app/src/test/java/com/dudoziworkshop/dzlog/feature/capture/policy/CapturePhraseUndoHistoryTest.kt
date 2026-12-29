@@ -8,6 +8,8 @@ import com.dudoziworkshop.dzlog.domain.table.applyPatch
 import com.dudoziworkshop.dzlog.domain.model.TableCellDataType
 import com.dudoziworkshop.dzlog.domain.model.TableCellState
 import com.dudoziworkshop.dzlog.domain.model.TableTemplateState
+import com.dudoziworkshop.dzlog.ui.camera.CameraUndoWarningState
+import com.dudoziworkshop.dzlog.ui.camera.PendingCameraUndoPathWarning
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -90,8 +92,8 @@ class CapturePhraseUndoHistoryTest {
         journal.record("template-1", listOf("uri1"), template(shots = 10), template(shots = 11))
         val entry = requireNotNull(journal.deleted(listOf("uri1")))
         assertNull(journal.restore(template(index = 1, shots = 0), entry))
-        assertFalse(journal.canUndo(listOf("another"), "different-template"))
-        assertFalse(journal.canUndo(listOf("uri1"), "template-1"))
+        assertFalse(journal.canUndo(listOf("another"), "different-template", null, template(shots = 11)))
+        assertFalse(journal.canUndo(listOf("uri1"), "template-1", null, template(shots = 11)))
     }
 
     @Test fun undoRequiresOneLiveShotAndItsOriginalTemplateAndProject() {
@@ -186,25 +188,18 @@ class CapturePhraseUndoHistoryTest {
         assertFalse(journal.hasIncompleteDeletion())
     }
 
-    @Test fun `different template must not undo tracked capture`() {
-        val journal = CapturePhraseUndoHistory()
-        journal.record("template-1", listOf("uri1"), template(shots = 10), template(shots = 11))
-        assertFalse(journal.canUndo(listOf("uri1"), "template-2"))
-        assertTrue(journal.canUndo(listOf("uri1"), "template-1"))
-    }
-
     @Test fun `gallery mutation blocks old camera undo without blocking a new shot`() {
         val journal = CapturePhraseUndoHistory()
         journal.record("template-1", listOf("result-1", "original-1"), template(), template(shots = 1))
         journal.invalidateUndoForExistingCaptures(listOf("result-1", "original-1"))
-        assertFalse(journal.canUndo(listOf("result-1", "original-1"), "template-1"))
+        assertFalse(journal.canUndo(listOf("result-1", "original-1"), "template-1", null, template(shots = 1)))
         // Gallery changes never call deleted(), so phrase progress is untouched.
         assertFalse(journal.hasIncompleteDeletion())
         journal.record("template-1", listOf("result-2"), template(shots = 1), template(shots = 2))
-        assertTrue(journal.canUndo(listOf("result-2"), "template-1"))
-        assertFalse(journal.canUndo(listOf("original-1"), "template-1"))
+        assertTrue(journal.canUndo(listOf("result-2"), "template-1", null, template(shots = 2)))
+        assertFalse(journal.canUndo(listOf("original-1"), "template-1", null, template(shots = 1)))
         journal.clear()
-        assertFalse(journal.canUndo(listOf("original-1"), "template-1"))
+        assertFalse(journal.canUndo(listOf("original-1"), "template-1", null, template(shots = 1)))
     }
 
     @Test fun `undo path stays associated with the exact shot`() {
@@ -219,23 +214,56 @@ class CapturePhraseUndoHistoryTest {
         assertNull(journal.pathForUndo(listOf("untracked")))
     }
 
-    @Test fun `canceling confirmation does not consume undo state`() {
+    @Test fun cancelledOrStaleDialogCannotDeleteEvenAfterReopeningForTheSameShot() {
         val journal = CapturePhraseUndoHistory()
-        journal.record("template-1", listOf("shot-1"),
-            template(), template(shots = 1), captureRelativePath = "Pictures/DZlog/FolderA/")
-        assertEquals("Pictures/DZlog/FolderA/", journal.pathForUndo(listOf("shot-1")))
-        assertTrue(journal.canUndo(listOf("shot-1"), "template-1"))
-        assertFalse(journal.hasIncompleteDeletion())
-        // Dismissing a warning does not call deleted() or acknowledgeRestored().
-        assertTrue(journal.canUndo(listOf("shot-1"), "template-1"))
-    }
+        val state = CameraUndoWarningState()
+        val after = template(shots = 1)
+        val pair = listOf("photo", "original")
+        val path = "Pictures/DZlog/A/"
+        journal.record("t", pair, template(), after, path)
+        journal.record("t", listOf("other"), template(), after, path)
+        val deletions = mutableListOf<List<String>>()
+        var rejected = 0
+        fun request(
+            confirmation: PendingCameraUndoPathWarning? = null,
+            uris: List<String> = pair,
+            current: TableTemplateState = after,
+        ) {
+            state.request(
+                uris = uris,
+                savedPath = journal.pathForUndo(uris),
+                currentPath = "Pictures/DZlog/B/",
+                warningsEnabled = true,
+                confirmed = confirmation,
+                ready = { state.pending == null },
+                canRestore = { journal.canUndo(uris, "t", null, current) },
+                onChanged = { rejected++ },
+                delete = { deletions.add(uris) },
+            )
+        }
 
-    @Test fun `editing another capture leaves latest untouched`() {
-        val journal = CapturePhraseUndoHistory()
-        journal.record("template-1", listOf("older"), template(), template(shots = 1))
-        journal.record("template-1", listOf("newer"), template(shots = 1), template(shots = 2))
-        journal.invalidateUndoForExistingCaptures(listOf("older"))
-        assertTrue(journal.canUndo(listOf("newer"), "template-1"))
-        assertFalse(journal.canUndo(listOf("older"), "template-1"))
+        request()
+        val cancelled = requireNotNull(state.pending)
+        state.cancel(cancelled)
+        assertNull(state.pending)
+        assertTrue(journal.canUndo(pair, "t", null, after))
+        request()
+        val reopened = requireNotNull(state.pending)
+        request(cancelled)
+        assertSame(reopened, state.pending)
+        request(reopened, uris = listOf("other"))
+        assertEquals(1, rejected)
+        request()
+        request(requireNotNull(state.pending), current = template(shots = 2))
+        assertEquals(2, rejected)
+        assertTrue(deletions.isEmpty())
+
+        request()
+        val valid = requireNotNull(state.pending)
+        request(valid)
+        request(valid)
+        assertEquals(listOf(pair), deletions)
+        assertNull(state.pending)
+        assertFalse(journal.hasIncompleteDeletion())
     }
 }

@@ -2,6 +2,7 @@ package com.dudoziworkshop.dzlog.feature.table.policy
 
 import com.dudoziworkshop.dzlog.data.template.newBlankTableTemplateState
 import com.dudoziworkshop.dzlog.domain.model.*
+import com.dudoziworkshop.dzlog.ui.camera.controls.QuickValueDraft
 import com.dudoziworkshop.dzlog.ui.table.mock.applyTableEditorCellType
 import com.dudoziworkshop.dzlog.ui.table.mock.toTableEditorCellType
 import org.junit.Assert.*
@@ -38,15 +39,25 @@ class QuickCellTypeTest {
         assertEquals("MMdd", t.cells.first().formatPattern)
     }
 
-    @Test fun blockedCounterCannotSilentlyStripFileOrPathTokens() {
-        val slot = TableEditorSlotDraft("CELL", "항목", id)
-        for (t in listOf(blank.copy(fileNameSlotDrafts = listOf(slot)), blank.copy(pathSlotDrafts = listOf(slot)))) {
-            assertSame(t, changeQuickCellType(t, id, TableCellDataType.COUNTER))
-            val updated = changeQuickCellType(t, id, TableCellDataType.DATE)
-            assertEquals(TableCellDataType.DATE, updated.cells.first().dataType)
-            assertEquals(t.fileNameSlotDrafts, updated.fileNameSlotDrafts)
-            assertEquals(t.pathSlotDrafts, updated.pathSlotDrafts)
+    @Test fun lockedDraftSurvivesAndCommitsOnceWhenEditingResumes() {
+        val edited = updateQuickCellValues(blank, mapOf(id to "다음 기록"))
+        val draft = QuickValueDraft(blank).apply {
+            template = edited
+            dirty = true
         }
+        val commits = mutableListOf<TableTemplateState>()
+        fun finish(unlocked: Boolean, switching: Boolean = false) =
+            draft.commit(false, switching, { unlocked }) { commits.add(it) }
+
+        assertFalse(finish(unlocked = false))
+        assertFalse(finish(unlocked = true, switching = true))
+        assertTrue(draft.dirty)
+        assertTrue(commits.isEmpty())
+        assertSame(edited, draft.template)
+        assertTrue(finish(unlocked = true))
+        assertTrue(finish(unlocked = true)) // disposal after completing
+        assertFalse(draft.dirty)
+        assertEquals(listOf(edited), commits)
     }
 
     @Test fun detailedAndQuickEditorsEnforceTheSameLinkRestrictions() {
@@ -59,15 +70,17 @@ class QuickCellTypeTest {
             val reason = quickCellLinks(t, id).counterDisabledReason
             assertEquals(file || path, reason != null)
             for (type in TableCellDataType.entries) {
-                val edited = applyTableEditorCellType(t, id, type.toTableEditorCellType())
-                if (type == TableCellDataType.COUNTER && (file || path)) {
-                    assertSame(t, edited)
-                } else {
-                    assertEquals(type, edited.cells.first().dataType)
+                val quick = changeQuickCellType(t, id, type)
+                val detailed = applyTableEditorCellType(t, id, type.toTableEditorCellType())
+                for (edited in listOf(quick, detailed)) {
+                    if (type == TableCellDataType.COUNTER && (file || path)) {
+                        assertSame(t, edited)
+                    } else {
+                        assertEquals(type, edited.cells.first().dataType)
+                    }
+                    assertEquals(t.fileNameSlotDrafts, edited.fileNameSlotDrafts)
+                    assertEquals(t.pathSlotDrafts, edited.pathSlotDrafts)
                 }
-                assertEquals(t.fileNameSlotDrafts, edited.fileNameSlotDrafts)
-                assertEquals(t.pathSlotDrafts, edited.pathSlotDrafts)
-                assertEquals(changeQuickCellType(t, id, type).cells.first().dataType, edited.cells.first().dataType)
             }
         }
     }

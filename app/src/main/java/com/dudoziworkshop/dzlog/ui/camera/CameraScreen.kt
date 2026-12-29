@@ -89,7 +89,6 @@ import com.dudoziworkshop.dzlog.domain.naming.capturePhysicalSavePaths
 import com.dudoziworkshop.dzlog.domain.table.TableResolver
 import com.dudoziworkshop.dzlog.feature.capture.permission.hasCameraPermission
 import com.dudoziworkshop.dzlog.feature.capture.policy.CapturePhraseUndoHistory
-import com.dudoziworkshop.dzlog.feature.capture.policy.CaptureUndoPathWarningPolicy
 import androidx.compose.foundation.layout.fillMaxWidth
 import com.dudoziworkshop.dzlog.feature.capture.policy.UndoCapturePolicy
 import com.dudoziworkshop.dzlog.feature.counter.camera.CameraCounterController
@@ -629,7 +628,7 @@ fun CameraPreview(
     val latestImage = latestImageController.latestImage
 
     var undoPhraseSaving by remember { mutableStateOf(false) }
-    var undoPathWarning by remember { mutableStateOf<PendingCameraUndoPathWarning?>(null) }
+    val undoWarning = remember { CameraUndoWarningState() }
     var pendingUndoWarningDisable by remember { mutableStateOf<List<String>?>(null) }
     var undoDeletionIncomplete by remember { mutableStateOf(phraseUndoHistory.hasIncompleteDeletion()) }
     fun syncAfterUndoDelete(deletedUris: List<Uri>) {
@@ -711,36 +710,33 @@ fun CameraPreview(
             pendingPreviewCaptureId = ui.capture.pendingPreviewCaptureId,
             previewOpen = ui.capture.capturedUri != null,
             uncommittedShot = pendingAcknowledgement != null || pendingProjection.hasPending(),
-            undoPending = undoDeleteController.isBusy || undoPhraseSaving || undoPathWarning != null ||
+            undoPending = undoDeleteController.isBusy || undoPhraseSaving || undoWarning.pending != null ||
                 (undoDeletionIncomplete && !retryingUndo),
         )
 
     fun canOpenAlbum(): Boolean =
-        !undoDeleteController.isBusy && !undoPhraseSaving && undoPathWarning == null &&
+        !undoDeleteController.isBusy && !undoPhraseSaving && undoWarning.pending == null &&
             !ui.capture.isCapturing && !ui.capture.captureGate.get() &&
             (ui.capture.pendingSaveCount == 0 || ui.capture.pendingSaveError)
 
     fun tryUndo(expected: PendingCameraUndoPathWarning? = null, disableWarning: Boolean = false) {
-        if (!canChangeSelection(retryingUndo = true)) return
         val uris = sessionCaptureStack.lastOrNull().orEmpty().map(Uri::toString)
-        if ((expected != null && uris != expected.captureUris) ||
-            !phraseUndoHistory.canUndo(uris, quickTemplateId, projectId, activeTemplate.value)
-        ) {
-            Toast.makeText(context, "사진이나 양식, 순환문구가 달라 촬영을 취소할 수 없습니다.", Toast.LENGTH_LONG).show()
-            return
-        }
-        val savedPath = phraseUndoHistory.pathForUndo(uris)
-        val currentPath = captureScopeState.relativePathPreview
-        if (expected == null && appSettings.undoSavePathWarningEnabled && savedPath != null &&
-            CaptureUndoPathWarningPolicy.requiresConfirmation(savedPath, currentPath)
-        ) {
-            undoPathWarning = PendingCameraUndoPathWarning(
-                captureUris = uris, capturedFolder = savedPath, currentFolder = currentPath,
-            )
-            return
-        }
-        pendingUndoWarningDisable = if (disableWarning) uris else null
-        undoDeleteController.deleteLatest(sessionCaptureStack)
+        undoWarning.request(
+            uris = uris,
+            savedPath = phraseUndoHistory.pathForUndo(uris),
+            currentPath = captureScopeState.relativePathPreview,
+            warningsEnabled = appSettings.undoSavePathWarningEnabled,
+            confirmed = expected,
+            ready = { canChangeSelection(retryingUndo = true) },
+            canRestore = { phraseUndoHistory.canUndo(uris, quickTemplateId, projectId, activeTemplate.value) },
+            onChanged = {
+                Toast.makeText(context, "사진이나 양식, 순환문구가 달라 촬영을 취소할 수 없습니다.", Toast.LENGTH_LONG).show()
+            },
+            delete = {
+                pendingUndoWarningDisable = if (disableWarning) uris else null
+                undoDeleteController.deleteLatest(sessionCaptureStack)
+            },
+        )
     }
 
     val isTemplateReady = baseDerivedState.isTemplateReady
@@ -800,7 +796,7 @@ fun CameraPreview(
         appSettings = appSettings,
         verifiedTier = verifiedTier,
         boundImageCapture = boundImageCapture,
-        undoPending = undoDeleteController.isBusy || undoPhraseSaving || undoDeletionIncomplete || undoPathWarning != null,
+        undoPending = undoDeleteController.isBusy || undoPhraseSaving || undoDeletionIncomplete || undoWarning.pending != null,
         finalCapturePreview = if (reservationBlocked) null else finalCapturePreview,
         scopedCounterStream = scopedCounterStream,
         tableTemplateState = effectiveTemplate,
@@ -828,7 +824,7 @@ fun CameraPreview(
             isCapturing = ui.capture.isCapturing,
             boundImageCaptureAvailable = boundImageCapture != null,
         ) && !undoDeleteController.isBusy && !undoPhraseSaving && !undoDeletionIncomplete &&
-        undoPathWarning == null && ui.capture.pendingPreviewCaptureId == null &&
+        undoWarning.pending == null && ui.capture.pendingPreviewCaptureId == null &&
         !ui.capture.pendingSaveError && !ui.capture.isRecoveringPendingCaptures &&
         ui.capture.pendingSaveCount < 3
     fun requestCapture() {
@@ -1181,15 +1177,12 @@ fun CameraPreview(
             )
         }
 
-        undoPathWarning?.let { pending ->
+        undoWarning.pending?.let { pending ->
             CameraUndoPathWarningDialog(
                 capturedFolder = pending.capturedFolder,
                 currentFolder = pending.currentFolder,
-                onCancel = { undoPathWarning = null },
-                onConfirm = { disableWarning ->
-                    undoPathWarning = null
-                    tryUndo(pending, disableWarning)
-                },
+                onCancel = { undoWarning.cancel(pending) },
+                onConfirm = { disableWarning -> tryUndo(pending, disableWarning) },
             )
         }
 

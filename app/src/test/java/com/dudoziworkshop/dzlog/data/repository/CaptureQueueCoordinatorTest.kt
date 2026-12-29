@@ -16,7 +16,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -122,7 +123,7 @@ class CaptureQueueCoordinatorTest {
             assertTrue(store.inspectRecovery().needsReview.any { it.reservation.id == jobs[3].reservation.id }.not())
         } finally {
             allowFirst.complete(Unit)
-            workerScope.cancel()
+            workerScope.coroutineContext.job.cancelAndJoin()
             input.delete()
             cleanup(jobs.map { it.reservation.id })
         }
@@ -135,7 +136,9 @@ class CaptureQueueCoordinatorTest {
         val scope = CaptureReservationScope("Pictures/DZlog/resume/${System.nanoTime()}/", "resume_")
         val pending = reserveAndStage(store, scope, input)
         val id = pending.reservation.id
-        val settled = CompletableDeferred<Unit>()
+        val processing = CompletableDeferred<Unit>()
+        val allowSave = CompletableDeferred<Unit>()
+        val countAtSettlement = CompletableDeferred<Int>()
         val workerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         var saves = 0
         try {
@@ -144,6 +147,8 @@ class CaptureQueueCoordinatorTest {
                 store = store,
                 process = { job ->
                     saves++
+                    processing.complete(Unit)
+                    allowSave.await()
                     val uri = Uri.parse("content://test/${job.reservation.id}")
                     LogEntry(
                         mediaStoreId = 1L, contentUri = uri,
@@ -156,16 +161,18 @@ class CaptureQueueCoordinatorTest {
                 scope = workerScope,
                 onEvent = { event ->
                     if (event is CaptureQueueCoordinator.Event.Settled && event.id == id) {
-                        assertEquals(0, queue.outstandingCount())
-                        settled.complete(Unit)
+                        countAtSettlement.complete(queue.outstandingCount())
                     }
                 },
             )
             // A verified READY journal from a previous UI session is safe to
             // resume. An already in-flight ID must never be enqueued twice.
             assertTrue(queue.submit(id))
+            withTimeout(5000) { processing.await() }
             assertFalse(queue.submit(id))
-            withTimeout(5000) { settled.await() }
+            allowSave.complete(Unit)
+            val remaining = withTimeout(5000) { countAtSettlement.await() }
+            assertEquals(0, remaining)
             assertEquals(1, saves)
             assertEquals(
                 CapturePendingStore.Status.COMMITTED,
@@ -174,7 +181,8 @@ class CaptureQueueCoordinatorTest {
                 }.status,
             )
         } finally {
-            workerScope.cancel()
+            allowSave.complete(Unit)
+            workerScope.coroutineContext.job.cancelAndJoin()
             input.delete()
             cleanup(listOf(id))
         }
@@ -217,7 +225,7 @@ class CaptureQueueCoordinatorTest {
                 CaptureRecoveryStatusPolicy.resumableReadyIds(report, emptySet()).isEmpty()
             )
         } finally {
-            workerScope.cancel()
+            workerScope.coroutineContext.job.cancelAndJoin()
             input.delete()
             cleanup(listOf(ready.reservation.id))
         }
@@ -255,7 +263,7 @@ class CaptureQueueCoordinatorTest {
             assertEquals(0, queue.outstandingCount())
         } finally {
             allowFailure.complete(Unit)
-            worker.cancel()
+            worker.coroutineContext.job.cancelAndJoin()
             input.delete()
             cleanup(jobs.map { it.reservation.id })
         }
@@ -290,7 +298,7 @@ class CaptureQueueCoordinatorTest {
                 it.reservation.id == job.reservation.id
             })
         } finally {
-            workerScope.cancel()
+            workerScope.coroutineContext.job.cancelAndJoin()
             input.delete()
             cleanup(listOf(job.reservation.id))
         }
