@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 이전 표 합성 검수본 [7f02e9d](https://github.com/Dudozi-workshop/DZlog/commit/7f02e9d1b8338813f3c29988831eb06d14480bee) | 자동 테스트 970건 통과, 별도 설치 ID와 서명 확인 | 이후 수정 6건이 빠져 있어 이번 판정에서 제외 |
 | 수정본 소스 | 호출 관계 25건과 조건식 1,088가지 대조 | 실제 앱에서 음량키 입력과 삭제 확인창 등 화면 전환 검증 |
-| 수정본 단위 테스트 | 변경한 3개 클래스의 테스트 24개 중 7개 신규 | 24개 우선 실행 후 전체 테스트 실행 |
+| 수정본 단위 테스트 | 전체 977개 선언, 변경한 3개 클래스의 24개 중 7개 신규 | 24개 우선 실행 후 전체 테스트 실행 |
 | 수정본 APK | 빌드 미완료 | 서명·설치 ID 확인 후 실기기 검수 |
 
 Windows에서 로컬 프로세스 시작 오류 32가 발생해 수정본의 Gradle 실행 결과가 없다. 조건식 대조는 편집 잠금 1,024가지와 순환문구 상태 64가지다. 이전 빌드 통과 수, 조건식 조합 수, 신규 테스트 수는 서로 합산하지 않는다.
@@ -40,6 +40,38 @@ Windows에서 로컬 프로세스 시작 오류 32가 발생해 수정본의 Gra
 
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug -PdzlogStandaloneQa=true -PdzlogQaInstanceTag=guard29
 ```
+
+</details>
+
+<details>
+<summary>2026-12-29 자동 테스트 점검 결과 · 중복과 누락, 재현이 필요한 항목</summary>
+
+검토 기준은 `c52fdfd`의 `app/src/test` 전체다. Kotlin 파일 183개에서 서로 다른 테스트 메서드 977개를 확인했다. 그중 49개 파일의 269개 메서드가 Robolectric을 사용한다. 이 숫자는 소스에서 센 선언 수다. 이 버전에서 Gradle을 실행한 결과는 아직 없다. `app/src/androidTest`에는 별도 기기 테스트가 없다.
+
+#### 우선 보강할 동작
+
+| 검수 항목 | 현재 검사 범위 | 추가로 확인할 결과 |
+| --- | --- | --- |
+| 02 음량키 | [셔터 테스트](https://github.com/Dudozi-workshop/DZlog/blob/c52fdfd686fb16d5201a7cd45ec414c04d6233fc/app/src/test/java/com/dudoziworkshop/dzlog/ui/camera/controls/FloatingAssistShutterTest.kt#L36)는 일반·보조 터치에 정해진 문구를 넣는다. [앨범 전환](https://github.com/Dudozi-workshop/DZlog/blob/c52fdfd686fb16d5201a7cd45ec414c04d6233fc/app/src/main/java/com/dudoziworkshop/dzlog/ui/navigation/AppNavigation.kt#L987)과 [음량키 해제](https://github.com/Dudozi-workshop/DZlog/blob/c52fdfd686fb16d5201a7cd45ec414c04d6233fc/app/src/main/java/com/dudoziworkshop/dzlog/ui/camera/effects/CameraVolumeKeyEffect.kt#L23)를 함께 실행하는 검사가 없다. | 카메라에서만 음량키를 소비한다. 앨범에선 촬영·줌이 0회이고 복귀 직후 한 번 누르면 정확히 1회 반응한다. |
+| 03 촬영 취소 | [경고창 취소 테스트](https://github.com/Dudozi-workshop/DZlog/blob/c52fdfd686fb16d5201a7cd45ec414c04d6233fc/app/src/test/java/com/dudoziworkshop/dzlog/feature/capture/policy/CapturePhraseUndoHistoryTest.kt#L222)는 취소 동작 없이 같은 상태를 두 번 조회한다. 신규 5건은 촬영 기록의 양식·프로젝트·현재 표 검사까지 사용하지만 [경고창 확인](https://github.com/Dudozi-workshop/DZlog/blob/c52fdfd686fb16d5201a7cd45ec414c04d6233fc/app/src/main/java/com/dudoziworkshop/dzlog/ui/camera/CameraScreen.kt#L1191) 이후 삭제 요청 횟수까지 확인하지 않는다. | 취소하거나 확인 전에 대상 사진·문구가 바뀌면 삭제 요청 0회, 유효한 확인은 1회다. 취소 뒤 원래 사진은 다시 취소할 수 있다. |
+| 04 갤러리 | 촬영 기록에서 이미 확인된 사진을 제외하는 검사는 있다. [화면에서 사진 ID를 넘기는 경로](https://github.com/Dudozi-workshop/DZlog/blob/c52fdfd686fb16d5201a7cd45ec414c04d6233fc/app/src/main/java/com/dudoziworkshop/dzlog/ui/navigation/AppNavigation.kt#L184)는 별도 확인이 필요하다. | 복수 이동·삭제 중 일부만 성공해도 성공한 사진의 촬영 묶음만 제외한다. 실패·취소한 사진과 새 촬영은 유지한다. |
+| 05 빠른 편집 | 편집 잠금과 종류 전환 규칙을 검사한다. 안내 모드의 화면 표시 검사만으로 실제 편집 중 저장이 막힌 상태를 확인할 수 없다. | 완료 직전 저장이 시작되면 초안을 유지한다. 잠금 해제 후 한 번만 적용하고 양식 교체 시 이전 초안이 새 양식을 덮어쓰지 않아야 한다. |
+
+#### 실행 순서에 영향을 받을 수 있는 부분
+
+- [저장 대기열](https://github.com/Dudozi-workshop/DZlog/blob/c52fdfd686fb16d5201a7cd45ec414c04d6233fc/app/src/test/java/com/dudoziworkshop/dzlog/data/repository/CaptureQueueCoordinatorTest.kt#L166)에서 같은 ID를 두 번 제출한다. 첫 작업이 두 번째 제출 전에 [처리 목록에서 빠지면](https://github.com/Dudozi-workshop/DZlog/blob/c52fdfd686fb16d5201a7cd45ec414c04d6233fc/app/src/main/java/com/dudoziworkshop/dzlog/data/repository/CaptureQueueCoordinator.kt#L70) 중복 제출 조건이 사라진다. 첫 작업을 대기시킨 채 두 번째 제출이 거절되는지 확인하고, 대기를 해제한 후 완료를 기다리는 방식으로 재현한다.
+- 같은 테스트의 [콜백 안 검사](https://github.com/Dudozi-workshop/DZlog/blob/c52fdfd686fb16d5201a7cd45ec414c04d6233fc/app/src/test/java/com/dudoziworkshop/dzlog/data/repository/CaptureQueueCoordinatorTest.kt#L159)을 [이벤트 전달부](https://github.com/Dudozi-workshop/DZlog/blob/c52fdfd686fb16d5201a7cd45ec414c04d6233fc/app/src/main/java/com/dudoziworkshop/dzlog/data/repository/CaptureQueueCoordinator.kt#L94)가 오류를 잡으면 완료 신호가 전달되지 않아 5초 후 시간 초과만 남을 수 있다. 콜백에서는 관측값을 전달하고 테스트 본문에서 비교하면 실패값을 확인할 수 있다.
+- [튜토리얼 창](https://github.com/Dudozi-workshop/DZlog/blob/c52fdfd686fb16d5201a7cd45ec414c04d6233fc/app/src/test/java/com/dudoziworkshop/dzlog/feature/help/ui/TutorialQuickWindowTest.kt#L48)은 표시 확인에 실패하면 화면 정리까지 도달하지 못한다. 정리 코드를 `finally`로 보호하고 단독 실행과 셔터 테스트를 연이어 실행할 때의 결과를 비교한다. 현재 튜토리얼은 API 34, 셔터는 API 35로 분리돼 있다.
+
+위 항목은 소스에서 확인한 위험이다. 반복 실행에서 실패가 재현됐다는 뜻은 아니다.
+
+#### 중복과 예제
+
+주석과 서식 공백을 제외하고 문자열·입력값·검사값을 유지해 비교했다. 아래 두 쌍은 본문이 같다. 값이 다른 경계 조건과 오류를 기대하는 테스트는 중복으로 처리하지 않았다.
+
+- 순환문구와 파일명 카운터 범위의 [첫 검사](https://github.com/Dudozi-workshop/DZlog/blob/c52fdfd686fb16d5201a7cd45ec414c04d6233fc/app/src/test/java/com/dudoziworkshop/dzlog/domain/capturepolicy/CaptureNamingPolicyFilenameScopePrefixTest.kt#L18)와 [두 번째 검사](https://github.com/Dudozi-workshop/DZlog/blob/c52fdfd686fb16d5201a7cd45ec414c04d6233fc/app/src/test/java/com/dudoziworkshop/dzlog/domain/capturepolicy/CaptureNamingPolicyFilenameScopePrefixTest.kt#L43)는 모두 ALPHA와 BETA로 같은 두 키를 비교한다.
+- 경로 경고의 [같은 폴더](https://github.com/Dudozi-workshop/DZlog/blob/c52fdfd686fb16d5201a7cd45ec414c04d6233fc/app/src/test/java/com/dudoziworkshop/dzlog/feature/capture/policy/CaptureUndoPathWarningPolicyTest.kt#L8)와 [파일명만 변경](https://github.com/Dudozi-workshop/DZlog/blob/c52fdfd686fb16d5201a7cd45ec414c04d6233fc/app/src/test/java/com/dudoziworkshop/dzlog/feature/capture/policy/CaptureUndoPathWarningPolicyTest.kt#L30)은 같은 경로 두 개만 전달한다. 파일명 변경 검사는 실제 이름이 바뀌어도 저장 폴더가 유지되는지까지 확인해야 구분된다.
+- [기본 덧셈 예제](https://github.com/Dudozi-workshop/DZlog/blob/c52fdfd686fb16d5201a7cd45ec414c04d6233fc/app/src/test/java/com/dudoziworkshop/dzlog/ExampleUnitTest.kt#L13)는 앱 기능을 호출하지 않는다. 위의 누락 항목으로 대체할 후보로 남긴다.
 
 </details>
 
