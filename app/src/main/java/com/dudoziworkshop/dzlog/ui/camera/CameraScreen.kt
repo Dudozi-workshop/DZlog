@@ -164,6 +164,7 @@ fun CameraScreen(
     projects: List<CaptureProject> = emptyList(),
     quickEditSelectionMemory: QuickEditSelectionMemory,
     onQuickTemplateSelect: suspend (String, TableTemplateState) -> Boolean = { _, _ -> false },
+    observeCapturesOnly: Boolean = false,
 ) {
     val readOnlyTour = LocalTutorialReadOnly.current
     val context = LocalContext.current
@@ -184,12 +185,12 @@ fun CameraScreen(
         hasPermission = hasCameraPermission(context)
     }
 
-    LaunchedEffect(Unit) {
-        if (!hasPermission && !readOnlyTour) launcher.launch(Manifest.permission.CAMERA)
+    LaunchedEffect(observeCapturesOnly) {
+        if (!observeCapturesOnly && !hasPermission && !readOnlyTour) launcher.launch(Manifest.permission.CAMERA)
     }
 
     Box(modifier = Modifier.dzScreen()) {
-        if (hasPermission) {
+        if (hasPermission || observeCapturesOnly) {
             CameraPreview(
                 tableTemplateState = tableTemplateState,
                 onTemplateChange = onTemplateChange,
@@ -201,6 +202,7 @@ fun CameraScreen(
                 projects = projects,
                 quickEditSelectionMemory = quickEditSelectionMemory,
                 onQuickTemplateSelect = onQuickTemplateSelect,
+                observeCapturesOnly = observeCapturesOnly,
                 onOpenTableEditor = onOpenTableEditor,
                 onOpenSaveSettings = onOpenSaveSettings,
                 onOpenProjectSelection = onOpenProjectSelection,
@@ -255,6 +257,7 @@ fun CameraPreview(
     projects: List<CaptureProject> = emptyList(),
     quickEditSelectionMemory: QuickEditSelectionMemory,
     onQuickTemplateSelect: suspend (String, TableTemplateState) -> Boolean = { _, _ -> false },
+    observeCapturesOnly: Boolean = false,
 ) {
     val readOnlyTour = LocalTutorialReadOnly.current
     val context = LocalContext.current
@@ -286,8 +289,6 @@ fun CameraPreview(
             blankWarningEnabled = true,
         )
     )
-    val captureFeedback = remember(context) { CaptureFeedback(context) }
-    DisposableEffect(captureFeedback) { onDispose { captureFeedback.release() } }
     val asyncCaptureService = remember(context.applicationContext) {
         CaptureAsyncRuntime.get(context.applicationContext, repository)
     }
@@ -478,6 +479,13 @@ fun CameraPreview(
         }
     }
 
+    // Albums still acknowledge completed saves. Do not bind CameraX, consume volume
+    // presses, handle Back or put invisible touch targets behind the gallery.
+    if (observeCapturesOnly) return
+
+    val captureFeedback = remember(context) { CaptureFeedback(context) }
+    DisposableEffect(captureFeedback) { onDispose { captureFeedback.release() } }
+
     BackHandler(enabled = (ui.capture.pendingSaveCount > 0 && !ui.capture.pendingSaveError) ||
         ui.capture.capturedUri != null || ui.showWizard || ui.isTableResizePanelOpen || ui.showToolMenu ||
         ui.isToolPanelExpanded || ui.isZoomChipExpanded || ui.selectedTool != null || ui.isTableSelected) {
@@ -642,15 +650,14 @@ fun CameraPreview(
         latestImageController.reload()
         cameraViewModel.onUndoCommitted()
         if (entry == null) return
-        if (entry.templateId != quickTemplateId) {
+        if (entry.templateId != quickTemplateId || entry.projectId != projectId) {
             ui.capture.pendingSaveError = true
             return
         }
         undoPhraseSaving = true
         scope.launch {
             try {
-                val beforeRestore = pendingProjection.committedBase(activeTemplate.value)
-                val restored = phraseUndoHistory.restore(beforeRestore, entry)
+                val restored = phraseUndoHistory.restore(activeTemplate.value, entry)
                 if (restored != null && persistCapturedTemplate.value(restored)) {
                     pendingProjection.recordUndo(restored, entry)
                     manualStepOffset = 0
@@ -692,6 +699,49 @@ fun CameraPreview(
             UndoCapturePolicy.restoreCapture(sessionCaptureStack, targetUris)
         },
     )
+
+    fun canChangeSelection(retryingUndo: Boolean = false): Boolean =
+        CameraSelectionChangePolicy.canChange(
+            readOnlyTour = readOnlyTour,
+            isCapturing = ui.capture.isCapturing,
+            captureGateHeld = ui.capture.captureGate.get(),
+            pendingSaveCount = ui.capture.pendingSaveCount,
+            pendingSaveError = ui.capture.pendingSaveError,
+            isRecoveringPendingCaptures = ui.capture.isRecoveringPendingCaptures,
+            pendingPreviewCaptureId = ui.capture.pendingPreviewCaptureId,
+            previewOpen = ui.capture.capturedUri != null,
+            uncommittedShot = pendingAcknowledgement != null || pendingProjection.hasPending(),
+            undoPending = undoDeleteController.isBusy || undoPhraseSaving || undoPathWarning != null ||
+                (undoDeletionIncomplete && !retryingUndo),
+        )
+
+    fun canOpenAlbum(): Boolean =
+        !undoDeleteController.isBusy && !undoPhraseSaving && undoPathWarning == null &&
+            !ui.capture.isCapturing && !ui.capture.captureGate.get() &&
+            (ui.capture.pendingSaveCount == 0 || ui.capture.pendingSaveError)
+
+    fun tryUndo(expected: PendingCameraUndoPathWarning? = null, disableWarning: Boolean = false) {
+        if (!canChangeSelection(retryingUndo = true)) return
+        val uris = sessionCaptureStack.lastOrNull().orEmpty().map(Uri::toString)
+        if ((expected != null && uris != expected.captureUris) ||
+            !phraseUndoHistory.canUndo(uris, quickTemplateId, projectId, activeTemplate.value)
+        ) {
+            Toast.makeText(context, "사진이나 양식, 순환문구가 달라 촬영을 취소할 수 없습니다.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val savedPath = phraseUndoHistory.pathForUndo(uris)
+        val currentPath = captureScopeState.relativePathPreview
+        if (expected == null && appSettings.undoSavePathWarningEnabled && savedPath != null &&
+            CaptureUndoPathWarningPolicy.requiresConfirmation(savedPath, currentPath)
+        ) {
+            undoPathWarning = PendingCameraUndoPathWarning(
+                captureUris = uris, capturedFolder = savedPath, currentFolder = currentPath,
+            )
+            return
+        }
+        pendingUndoWarningDisable = if (disableWarning) uris else null
+        undoDeleteController.deleteLatest(sessionCaptureStack)
+    }
 
     val isTemplateReady = baseDerivedState.isTemplateReady
 
@@ -782,7 +832,7 @@ fun CameraPreview(
         !ui.capture.pendingSaveError && !ui.capture.isRecoveringPendingCaptures &&
         ui.capture.pendingSaveCount < 3
     fun requestCapture() {
-        if (!captureReady) return
+        if (!captureReady || showQuickValueSheet || ui.showWizard || showNextCaptureInfo) return
         ui.dismissCameraInteractions()
         ui.capture.focusControlsCollapseToken += 1
         triggerCapture()
@@ -808,7 +858,8 @@ fun CameraPreview(
     }
 
     CameraVolumeKeyEffect(
-        volumeKeyAction = if (readOnlyTour || showQuickValueSheet) VolumeKeyAction.NONE else appSettings.volumeKeyAction,
+        volumeKeyAction = if (readOnlyTour || showQuickValueSheet || ui.showWizard || showNextCaptureInfo)
+            VolumeKeyAction.NONE else appSettings.volumeKeyAction,
         onCapture = ::requestCapture,
         onZoomDelta = { deltaTenths ->
             commitZoomTenths(ui.prefs.zoomRatioTenths + deltaTenths)
@@ -863,7 +914,7 @@ fun CameraPreview(
                     showNextCaptureInfo = true
                 },
                 onOpenSettings = {
-                    if (ui.capture.pendingSaveCount == 0) {
+                    if (canChangeSelection()) {
                         ui.isTableSelected = false
                         ui.dismissToolOverlays()
                         ui.showWizard = true
@@ -896,7 +947,7 @@ fun CameraPreview(
                     safeBottomY = layout.safeBottomY,
                     usableVerticalMarginPx = layout.usableVerticalMarginPx,
                     onOpenTableEditor = {
-                        if (ui.capture.pendingSaveCount == 0) {
+                        if (canChangeSelection()) {
                             ui.dismissToolOverlays()
                             onOpenTableEditor()
                         } else {
@@ -970,44 +1021,24 @@ fun CameraPreview(
                         captureReady = captureReady,
                         latestImage = latestImage,
                         onOpenAlbum = {
-                            if (ui.capture.pendingSaveCount == 0 || ui.capture.pendingSaveError) onOpenAlbum()
-                            else Toast.makeText(context, "저장 완료 후 앨범으로 이동할 수 있습니다.", Toast.LENGTH_SHORT).show()
+                            if (canOpenAlbum()) onOpenAlbum()
+                            else Toast.makeText(context, "촬영이나 취소가 끝나면 앨범으로 이동할 수 있습니다.", Toast.LENGTH_SHORT).show()
                         },
                         onOpenRecentCaptureGrid = { path ->
-                            if (ui.capture.pendingSaveCount == 0 || ui.capture.pendingSaveError) {
+                            if (canOpenAlbum()) {
                                 onOpenRecentCaptureGrid(path)
                             } else {
-                                Toast.makeText(context, "저장 완료 후 이동할 수 있습니다.", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "촬영이나 취소가 끝나면 이동할 수 있습니다.", Toast.LENGTH_SHORT).show()
                             }
                         },
                         sessionCaptureStack = sessionCaptureStack,
-                        undoPending = undoDeleteController.isBusy || undoPhraseSaving || ui.capture.pendingSaveCount > 0 || undoPathWarning != null,
-                        onUndoDelete = {
-                            if (!readOnlyTour && ui.capture.pendingSaveCount == 0 && !undoPhraseSaving) {
-                                val lastUris = sessionCaptureStack.lastOrNull().orEmpty()
-                                if (phraseUndoHistory.canUndo(lastUris.map(Uri::toString), quickTemplateId)) {
-                                    val savedPath = phraseUndoHistory.pathForUndo(lastUris.map(Uri::toString))
-                                    val currentPath = captureScopeState.relativePathPreview
-                                    if (appSettings.undoSavePathWarningEnabled &&
-                                        CaptureUndoPathWarningPolicy.requiresConfirmation(savedPath, currentPath)) {
-                                        undoPathWarning = PendingCameraUndoPathWarning(
-                                            captureUris = lastUris.map(Uri::toString),
-                                            capturedFolder = savedPath!!,
-                                            currentFolder = currentPath,
-                                        )
-                                    } else {
-                                        undoDeleteController.deleteLatest(sessionCaptureStack)
-                                    }
-                                } else {
-                                    Toast.makeText(context, "다른 양식의 촬영 기록입니다.", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        },
+                        undoPending = !canChangeSelection(retryingUndo = true),
+                        onUndoDelete = { tryUndo() },
                         onTriggerCapture = ::requestCapture,
                         onShutterButtonTopYChange = { layout.onShutterButtonTopYChange(it) },
                         tutorialFocus = tutorialFocus,
                         onOpenQuickValues = {
-                            if (ui.capture.pendingSaveCount == 0) {
+                            if (canChangeSelection()) {
                                 ui.dismissCameraInteractions()
                                 showQuickValueSheet = true
                                 onFirstQuickEditOpened()
@@ -1016,7 +1047,7 @@ fun CameraPreview(
                             }
                         },
                         onOpenTableEditor = {
-                            if (ui.capture.pendingSaveCount == 0) {
+                            if (canChangeSelection()) {
                                 ui.isTableSelected = false
                                 ui.dismissToolOverlays()
                                 onOpenTableEditor()
@@ -1034,12 +1065,7 @@ fun CameraPreview(
 
                 FloatingCountControl(
                     visible = !readOnlyTour && ui.prefs.floatingCountEnabled,
-                    enabled = !readOnlyTour && !ui.capture.isCapturing &&
-                        ui.capture.capturedUri == null && ui.capture.pendingPreviewCaptureId == null &&
-                        ui.capture.pendingSaveCount == 0 && !ui.capture.pendingSaveError &&
-                        !ui.capture.isRecoveringPendingCaptures && !undoPhraseSaving &&
-                        !undoDeleteController.isBusy && !undoDeletionIncomplete &&
-                        undoPathWarning == null && baseDerivedState.displayCounter != null,
+                    enabled = canChangeSelection() && baseDerivedState.displayCounter != null,
                     xRatio = ui.prefs.floatingCountXRatio,
                     yRatio = ui.prefs.floatingCountYRatio,
                     onPositionRatioChange = { x, y ->
@@ -1126,11 +1152,12 @@ fun CameraPreview(
                     templates = quickTemplates,
                     activeTemplateId = quickTemplateId,
                     selectionMemory = quickEditSelectionMemory,
+                    canApply = { canChangeSelection() },
                     onTemplateSelect = onQuickTemplateSelect,
                     onDismiss = { showQuickValueSheet = false },
                     onCommit = { edited ->
                         if (!guideQuick) {
-                            pendingProjection.resetPhraseCounter()
+                            quickTemplateId?.let { pendingProjection.invalidateCommittedAfterExternalEdit(it) }
                             selectStep(0)
                             onTemplateChange(edited)
                         }
@@ -1161,15 +1188,7 @@ fun CameraPreview(
                 onCancel = { undoPathWarning = null },
                 onConfirm = { disableWarning ->
                     undoPathWarning = null
-                    val lastUris = sessionCaptureStack.lastOrNull().orEmpty()
-                    val currentUris = lastUris.map(Uri::toString)
-                    if (currentUris == pending.captureUris &&
-                        ui.capture.pendingSaveCount == 0 && !undoPhraseSaving &&
-                        phraseUndoHistory.canUndo(currentUris, quickTemplateId)
-                    ) {
-                        pendingUndoWarningDisable = if (disableWarning) currentUris else null
-                        undoDeleteController.deleteLatest(sessionCaptureStack)
-                    }
+                    tryUndo(pending, disableWarning)
                 },
             )
         }
@@ -1182,16 +1201,7 @@ fun CameraPreview(
             )
         }
         if (showNextCaptureInfo || (readOnlyTour && tourLocation?.pageId in listOf("filename", "path", "counter"))) {
-            val changesEnabled = CameraSelectionChangePolicy.canChange(
-                readOnlyTour = readOnlyTour,
-                isCapturing = ui.capture.isCapturing,
-                pendingSaveCount = ui.capture.pendingSaveCount,
-                pendingSaveError = ui.capture.pendingSaveError,
-                isRecoveringPendingCaptures = ui.capture.isRecoveringPendingCaptures,
-                pendingPreviewCaptureId = ui.capture.pendingPreviewCaptureId,
-                undoPending = undoDeleteController.isBusy || undoPhraseSaving ||
-                    undoDeletionIncomplete || undoPathWarning != null,
-            )
+            val changesEnabled = canChangeSelection()
             CameraNextCaptureInfoPopup(
                 nextFileName = topDisplayName,
                 relativePaths = capturePhysicalSavePaths(
@@ -1204,25 +1214,25 @@ fun CameraPreview(
                 selectedTemplateId = quickTemplateId,
                 canChangeSelection = changesEnabled,
                 onOpenProjectSelection = {
-                    if (changesEnabled) {
+                    if (canChangeSelection()) {
                         showNextCaptureInfo = false
                         onOpenProjectSelection()
                     }
                 },
                 onOpenTemplateSelection = {
-                    if (changesEnabled) {
+                    if (canChangeSelection()) {
                         showNextCaptureInfo = false
                         onOpenTemplateSelection()
                     }
                 },
                 onOpenTableEditor = {
-                    if (changesEnabled) {
+                    if (canChangeSelection()) {
                         showNextCaptureInfo = false
                         onOpenTableEditor()
                     }
                 },
                 onOpenSaveSettings = {
-                    if (changesEnabled) {
+                    if (canChangeSelection()) {
                         showNextCaptureInfo = false
                         onOpenSaveSettings()
                     }

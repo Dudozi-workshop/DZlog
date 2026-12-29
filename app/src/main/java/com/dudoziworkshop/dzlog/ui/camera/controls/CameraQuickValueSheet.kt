@@ -106,6 +106,7 @@ internal fun CameraQuickValueSheet(
     templates: List<SavedTableTemplate>,
     activeTemplateId: String?,
     selectionMemory: QuickEditSelectionMemory,
+    canApply: () -> Boolean = { true },
     onTemplateSelect: suspend (String, TableTemplateState) -> Boolean,
     onDismiss: () -> Unit,
     onCommit: (TableTemplateState) -> Unit,
@@ -154,6 +155,7 @@ internal fun CameraQuickValueSheet(
     val scope = rememberCoroutineScope()
     val requester = remember { FocusRequester() }
     val latestCommit = rememberUpdatedState(onCommit)
+    val latestCanApply = rememberUpdatedState(canApply)
     val lifecycleOwner = LocalLifecycleOwner.current
     val resolver = remember { TableResolver() }
     val context = LocalContext.current
@@ -191,11 +193,18 @@ internal fun CameraQuickValueSheet(
             if (it.type == TableCellDataType.COUNTER) it.copy(resolvedText = "", isEmpty = true) else it
         }
     }
-    fun commit() {
-        if (!readOnlyGuide && draft.dirty && !switching) {
-            latestCommit.value(draft.template)
-            draft.dirty = false
-        }
+    fun canApplyNow(): Boolean {
+        if (latestCanApply.value()) return true
+        Toast.makeText(context, "사진 저장이나 취소가 끝나면 다시 시도해주세요.", Toast.LENGTH_SHORT).show()
+        return false
+    }
+    fun commit(): Boolean {
+        if (switching) return false
+        if (readOnlyGuide || !draft.dirty) return true
+        if (!canApplyNow()) return false
+        latestCommit.value(draft.template)
+        draft.dirty = false
+        return true
     }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) commit() }
@@ -217,7 +226,7 @@ internal fun CameraQuickValueSheet(
             }
         ) requester.requestFocus()
     }
-    GuideAwareDialog(onDismiss = { if (!switching) { commit(); onDismiss() } }, properties = DialogProperties(usePlatformDefaultWidth = false,
+    GuideAwareDialog(onDismiss = { if (commit()) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false,
         decorFitsSystemWindows = false, dismissOnClickOutside = false)) {
         // Focus belongs to the dialog window; do not retain the camera window's manager.
         val focus = LocalFocusManager.current
@@ -297,7 +306,7 @@ internal fun CameraQuickValueSheet(
             ) inputDone()
             select(id)
         }
-        fun dismiss() { inputDone(); commit(); onDismiss() }
+        fun dismiss() { inputDone(); if (commit()) onDismiss() }
         BoxWithConstraints(Modifier.heightIn(max = with(density) { hostHeight.toDp() })
             .fillMaxSize().background(DDZColor.PrimaryDark.copy(alpha = 0.72f))
             .padding(top = maxOf(with(density) { safeTop.toDp() }, LocalTutorialCardTopSpace.current),
@@ -333,7 +342,8 @@ internal fun CameraQuickValueSheet(
                             quickCellLinks(previewTemplate, id).description).filter { it.isNotBlank() }.joinToString("\n"),
                         Toast.LENGTH_SHORT).show() },
                     templates = templates, activeTemplateId = activeTemplateId, switching = switching,
-                    onTemplateSelect = { id ->
+                    onTemplateSelect = selectTemplate@ { id ->
+                        if (readOnlyGuide || switching || !canApplyNow()) return@selectTemplate
                         inputDone()
                         switching = true
                         scope.launch {
@@ -368,8 +378,7 @@ internal fun CameraQuickValueSheet(
                             if (showType && !switching && !readOnlyGuide) {
                                 TableEditorCellTypeSheet(
                                     selectedType = selected.dataType.toTableEditorCellType(),
-                                    counterDisabledReason = if (links.count > 0)
-                                        "자동번호로 바꾸려면 저장설정에서 이 셀의 파일명·경로 연결을 먼저 해제하세요." else null,
+                                    counterDisabledReason = links.counterDisabledReason,
                                     onDismiss = { showType = false },
                                     onSelect = { type ->
                                         val updated = changeQuickCellType(draft.template, selected.cellId, type.toDomainDataType())

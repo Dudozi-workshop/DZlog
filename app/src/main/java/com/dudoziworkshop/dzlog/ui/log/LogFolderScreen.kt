@@ -127,6 +127,8 @@ fun LogFolderScreen(
     gridColumns: Int = 3,
     showCounterBadges: Boolean = true,
     onGridColumnsChange: (Int) -> Unit = {},
+    onSessionMediaChanged: (Set<Long>) -> Unit = {},
+    onSessionFolderChanged: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val demoGallery = LocalTutorialReadOnly.current && LocalTutorialLocation.current?.areaId == "gallery"
@@ -247,6 +249,7 @@ fun LogFolderScreen(
         onResult = { plan, result ->
             val failed = plan.items.filter { it.id in result.failedIds }
             retryDeletePlan = if (failed.isEmpty()) null else plan.copy(items = failed)
+            onSessionMediaChanged(result.deletedIds.toSet())
             selectedPhotoIds = selectedPhotoIds - result.deletedIds
             selectionActive = selectedPhotoIds.isNotEmpty() || result.failedIds.isNotEmpty()
             GallerySnapshotMemory.cache.invalidate()
@@ -328,6 +331,7 @@ fun LogFolderScreen(
             GallerySnapshotMemory.cache.invalidate()
             reloadKey++
             result.onSuccess { moved ->
+                onSessionMediaChanged(moved.movedIds.toSet())
                 selectedPhotoIds = selectedPhotoIds - moved.movedIds
                 val failedItems = plan.items.filter { it.id in moved.failedIds }
                 retryPhotoPlan = if (failedItems.isEmpty()) null else plan.copy(
@@ -1119,8 +1123,10 @@ fun LogFolderScreen(
                                         }
                                     }
                                 }
-                                if (result.isSuccess) moved += source
-                                else {
+                                if (result.isSuccess) {
+                                    onSessionFolderChanged(source)
+                                    moved += source
+                                } else {
                                     failure = result.exceptionOrNull()?.message ?: "폴더 이동 실패"
                                     break
                                 }
@@ -1182,8 +1188,10 @@ fun LogFolderScreen(
                                         }
                                     }
                                 }
-                                if (result.isSuccess) renamed += entry.oldPath
-                                else {
+                                if (result.isSuccess) {
+                                    onSessionFolderChanged(entry.oldPath)
+                                    renamed += entry.oldPath
+                                } else {
                                     failure = result.exceptionOrNull()?.message ?: "폴더 이름 변경 실패"
                                     break
                                 }
@@ -1369,6 +1377,7 @@ fun LogFolderScreen(
                             folderManagementBusy = false
                             GallerySnapshotMemory.cache.invalidate()
                             result.onSuccess { newPath ->
+                                onSessionFolderChanged(sourcePath)
                                 manageAction = null
                                 folderOperationError = null
                                 if (sourcePath == relativePath) onOpenFolder(newPath)
@@ -1443,6 +1452,7 @@ fun LogFolderScreen(
                             folderManagementBusy = false
                             GallerySnapshotMemory.cache.invalidate()
                             result.onSuccess { newPath ->
+                                onSessionFolderChanged(sourcePath)
                                 manageAction = null
                                 folderOperationError = null
                                 if (sourcePath == relativePath) onOpenFolder(newPath)

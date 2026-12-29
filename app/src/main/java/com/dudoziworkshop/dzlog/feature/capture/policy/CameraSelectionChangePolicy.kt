@@ -10,8 +10,14 @@ internal object CameraSelectionChangePolicy {
         isRecoveringPendingCaptures: Boolean,
         pendingPreviewCaptureId: String?,
         undoPending: Boolean,
+        captureGateHeld: Boolean = false,
+        previewOpen: Boolean = false,
+        uncommittedShot: Boolean = false,
     ): Boolean = !readOnlyTour &&
         !isCapturing &&
+        !captureGateHeld &&
+        !previewOpen &&
+        !uncommittedShot &&
         pendingSaveCount == 0 &&
         !pendingSaveError &&
         !isRecoveringPendingCaptures &&

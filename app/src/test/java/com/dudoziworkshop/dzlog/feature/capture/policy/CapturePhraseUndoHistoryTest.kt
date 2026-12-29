@@ -90,8 +90,100 @@ class CapturePhraseUndoHistoryTest {
         journal.record("template-1", listOf("uri1"), template(shots = 10), template(shots = 11))
         val entry = requireNotNull(journal.deleted(listOf("uri1")))
         assertNull(journal.restore(template(index = 1, shots = 0), entry))
-        assertFalse(journal.canUndo(listOf("another"), "different-template") == false)
-        assertFalse(journal.canUndo(listOf("uri1"), "template-1") == false)
+        assertFalse(journal.canUndo(listOf("another"), "different-template"))
+        assertFalse(journal.canUndo(listOf("uri1"), "template-1"))
+    }
+
+    @Test fun undoRequiresOneLiveShotAndItsOriginalTemplateAndProject() {
+        val journal = CapturePhraseUndoHistory()
+        val pair = listOf("original", "result")
+        val after = template(shots = 1)
+        journal.record("a", listOf("prior"), template(), template(), projectId = "p1")
+        journal.record("a", pair, template(), after, projectId = "p1")
+        assertFalse(journal.canUndo(emptyList(), "a", "p1", after))
+        assertFalse(journal.canUndo(listOf(""), "a", "p1", after))
+        assertFalse(journal.canUndo(listOf("unknown"), "a", "p1", after))
+        assertFalse(journal.canUndo(pair + "prior", "a", "p1", after))
+        assertFalse(journal.canUndo(pair + "unknown", "a", "p1", after))
+        assertFalse(journal.canUndo(pair, "b", "p1", after))
+        assertFalse(journal.canUndo(pair, "a", "p2", after))
+        assertFalse(journal.canUndo(pair, "a", null, after))
+        assertTrue(journal.canUndo(pair, "a", "p1", after))
+        journal.clear()
+        assertFalse(journal.canUndo(pair, "a", "p1", after))
+    }
+
+    @Test fun changingProgressOrPhraseRulesFailsBeforeDeletingEitherOutput() {
+        val journal = CapturePhraseUndoHistory()
+        val pair = listOf("original", "result")
+        val after = template(shots = 1)
+        val cell = after.cells.single()
+        journal.record("a", pair, template(), after)
+        val edits = listOf(
+            template(shots = 2),
+            template(index = 1, shots = 1),
+            after.copy(cells = emptyList()),
+            after.copy(cells = listOf(cell.copy(dataType = TableCellDataType.TEXT))),
+            after.copy(cells = listOf(cell.copy(phraseSetId = "other"))),
+            after.copy(cells = listOf(cell.copy(everyOverride = 4))),
+            after.copy(phraseSets = emptyList()),
+            after.copy(phraseSets = listOf(set.copy(defaultEvery = 3))),
+            after.copy(phraseSets = listOf(set.copy(items = listOf("B", "A")))),
+            after.copy(phraseSets = listOf(set.copy(itemEveryOverrides = listOf(3, 4)))),
+        )
+        for (edit in edits) {
+            assertFalse(journal.canUndo(pair, "a", null, edit))
+            assertFalse(journal.hasIncompleteDeletion())
+        }
+        assertTrue(journal.canUndo(pair, "a", null, after))
+    }
+
+    @Test fun unrelatedEditsSurviveUndoAndPartialRetriesOnlyRemoveRemainingFiles() {
+        val journal = CapturePhraseUndoHistory()
+        val pair = listOf("original", "result")
+        val label = TableCellState(0, 1, cellId = "label", rawText = "old")
+        val before = template().copy(cols = 2, cells = template().cells + label)
+        val after = before.copy(cells = template(shots = 1).cells + label)
+        journal.record("a", pair, before, after)
+        val current = after.copy(cells = after.cells.dropLast(1) + label.copy(rawText = "new"))
+        assertTrue(journal.canUndo(pair, "a", null, current))
+        assertNull(journal.deleted(listOf("original")))
+        assertFalse(journal.canUndo(pair, "a", null, current))
+        assertFalse(journal.canUndo(listOf("original"), "a", null, current))
+        assertTrue(journal.canUndo(listOf("result"), "a", null, current))
+        val entry = requireNotNull(journal.deleted(listOf("result")))
+        assertFalse(journal.canUndo(listOf("result"), "a", null, current))
+        val restored = requireNotNull(journal.restore(current, entry))
+        assertEquals("new", restored.cells.last().rawText)
+        assertEquals(0, restored.cells.first().phraseCompletedShots)
+    }
+
+    @Test fun folderChangesOnlyAffectTheExactFolderAndItsChildren() {
+        val journal = CapturePhraseUndoHistory()
+        val after = template(shots = 1)
+        for (name in listOf("A", "A/detail", "AB")) {
+            journal.record("a", listOf(name), template(), after, "Pictures/DZlog/$name/")
+        }
+        journal.invalidateMovedFolder("Pictures/DZlog/A")
+        assertFalse(journal.canUndo(listOf("A"), "a", null, after))
+        assertFalse(journal.canUndo(listOf("A/detail"), "a", null, after))
+        assertTrue(journal.canUndo(listOf("AB"), "a", null, after))
+    }
+
+    @Test fun galleryEditingOneOutputRetiresItsWholeShotWithoutLockingLaterCaptures() {
+        val journal = CapturePhraseUndoHistory()
+        val after = template(shots = 1)
+        journal.record("a", listOf("original", "result"), template(), after)
+        journal.invalidateUndoForExistingCaptures(listOf("other"))
+        assertTrue(journal.canUndo(listOf("original", "result"), "a", null, after))
+        journal.invalidateUndoForExistingCaptures(listOf("result"))
+        assertFalse(journal.canUndo(listOf("original"), "a", null, after))
+        assertNull(journal.deleted(listOf("original")))
+        journal.record("a", listOf("next-original", "next-result"), after, template(shots = 2))
+        assertNull(journal.deleted(listOf("next-result")))
+        assertTrue(journal.hasIncompleteDeletion())
+        journal.invalidateUndoForExistingCaptures(listOf("next-original"))
+        assertFalse(journal.hasIncompleteDeletion())
     }
 
     @Test fun `different template must not undo tracked capture`() {
@@ -112,7 +204,7 @@ class CapturePhraseUndoHistoryTest {
         assertTrue(journal.canUndo(listOf("result-2"), "template-1"))
         assertFalse(journal.canUndo(listOf("original-1"), "template-1"))
         journal.clear()
-        assertTrue(journal.canUndo(listOf("original-1"), "template-1"))
+        assertFalse(journal.canUndo(listOf("original-1"), "template-1"))
     }
 
     @Test fun `undo path stays associated with the exact shot`() {

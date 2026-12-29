@@ -10,7 +10,7 @@ import com.dudoziworkshop.dzlog.domain.model.TableTemplateState
 import com.dudoziworkshop.dzlog.domain.model.HourSystem
 import com.dudoziworkshop.dzlog.domain.model.TimeFormatOptions
 import com.dudoziworkshop.dzlog.domain.model.TimeSeparator
-import com.dudoziworkshop.dzlog.feature.table.editor.withDataType
+import com.dudoziworkshop.dzlog.feature.table.policy.changeQuickCellType
 import java.util.UUID
 
 internal fun mockCellsFromTemplate(
@@ -101,15 +101,7 @@ internal fun applyTableEditorCellType(
     domainCellId: String,
     nextType: TableEditorCellType,
 ): TableTemplateState =
-    templateState.copy(
-        cells = templateState.cells.map { cell ->
-            if (cell.cellId == domainCellId) {
-                cell.withDataType(nextType.toDomainDataType())
-            } else {
-                cell
-            }
-        }
-    )
+    changeQuickCellType(templateState, domainCellId, nextType.toDomainDataType())
 
 internal fun TableEditorCellType.toDomainDataType(): TableCellDataType =
     when (this) {

@@ -7,6 +7,8 @@ import com.dudoziworkshop.dzlog.domain.naming.NamingCellPreview
 
 internal data class QuickCellLinks(val fileName: Boolean, val path: Boolean) {
     val count: Int get() = (if (fileName) 1 else 0) + (if (path) 1 else 0)
+    val counterDisabledReason: String? get() = if (count > 0)
+        "자동번호로 바꾸려면 저장설정에서 이 셀의 파일명·경로 연결을 먼저 해제하세요." else null
     val description: String get() = when {
         fileName && path -> "파일명과 저장경로에 사용되는 셀이에요."
         fileName -> "파일명에 사용되는 셀이에요."

@@ -2,6 +2,8 @@ package com.dudoziworkshop.dzlog.feature.table.policy
 
 import com.dudoziworkshop.dzlog.data.template.newBlankTableTemplateState
 import com.dudoziworkshop.dzlog.domain.model.*
+import com.dudoziworkshop.dzlog.ui.table.mock.applyTableEditorCellType
+import com.dudoziworkshop.dzlog.ui.table.mock.toTableEditorCellType
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -44,6 +46,29 @@ class QuickCellTypeTest {
             assertEquals(TableCellDataType.DATE, updated.cells.first().dataType)
             assertEquals(t.fileNameSlotDrafts, updated.fileNameSlotDrafts)
             assertEquals(t.pathSlotDrafts, updated.pathSlotDrafts)
+        }
+    }
+
+    @Test fun detailedAndQuickEditorsEnforceTheSameLinkRestrictions() {
+        val slot = TableEditorSlotDraft("CELL", "항목", id)
+        for (file in listOf(false, true)) for (path in listOf(false, true)) {
+            val t = blank.copy(
+                fileNameSlotDrafts = if (file) listOf(slot) else emptyList(),
+                pathSlotDrafts = if (path) listOf(slot) else emptyList(),
+            )
+            val reason = quickCellLinks(t, id).counterDisabledReason
+            assertEquals(file || path, reason != null)
+            for (type in TableCellDataType.entries) {
+                val edited = applyTableEditorCellType(t, id, type.toTableEditorCellType())
+                if (type == TableCellDataType.COUNTER && (file || path)) {
+                    assertSame(t, edited)
+                } else {
+                    assertEquals(type, edited.cells.first().dataType)
+                }
+                assertEquals(t.fileNameSlotDrafts, edited.fileNameSlotDrafts)
+                assertEquals(t.pathSlotDrafts, edited.pathSlotDrafts)
+                assertEquals(changeQuickCellType(t, id, type).cells.first().dataType, edited.cells.first().dataType)
+            }
         }
     }
 

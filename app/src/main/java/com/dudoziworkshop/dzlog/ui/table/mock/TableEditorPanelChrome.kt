@@ -198,6 +198,7 @@ internal fun TableEditorCellInfoRow(
     if (showTypePicker) {
         TableEditorCellTypeSheet(
             selectedType = cell.type,
+            counterDisabledReason = links.counterDisabledReason,
             onSelect = {
                 onTypeChange(it)
                 showTypePicker = false

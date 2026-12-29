@@ -13,6 +13,9 @@ class CameraSelectionChangePolicyTest {
         isRecoveringPendingCaptures: Boolean = false,
         pendingPreviewCaptureId: String? = null,
         undoPending: Boolean = false,
+        captureGateHeld: Boolean = false,
+        previewOpen: Boolean = false,
+        uncommittedShot: Boolean = false,
     ): Boolean = CameraSelectionChangePolicy.canChange(
         readOnlyTour = readOnlyTour,
         isCapturing = isCapturing,
@@ -21,6 +24,9 @@ class CameraSelectionChangePolicyTest {
         isRecoveringPendingCaptures = isRecoveringPendingCaptures,
         pendingPreviewCaptureId = pendingPreviewCaptureId,
         undoPending = undoPending,
+        captureGateHeld = captureGateHeld,
+        previewOpen = previewOpen,
+        uncommittedShot = uncommittedShot,
     )
 
     @Test fun idleCameraAllowsTargetChanges() {
@@ -32,6 +38,13 @@ class CameraSelectionChangePolicyTest {
         assertFalse(canChange(pendingSaveCount = 3))
         assertFalse(canChange(isCapturing = true))
         assertFalse(canChange(pendingPreviewCaptureId = "capture-1"))
+    }
+
+    @Test fun editsStayLockedAcrossShutterAndAcknowledgementGaps() {
+        assertFalse(canChange(captureGateHeld = true))
+        assertFalse(canChange(previewOpen = true))
+        assertFalse(canChange(uncommittedShot = true))
+        assertTrue(canChange())
     }
 
     @Test fun failedOrUnresolvedSaveBlocksMutations() {

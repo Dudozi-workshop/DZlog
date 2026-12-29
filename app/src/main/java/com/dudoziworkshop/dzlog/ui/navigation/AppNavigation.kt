@@ -179,6 +179,16 @@ fun AppRoot(startOnCamera: Boolean = false) {
     val quickEditSelectionMemory = remember { QuickEditSelectionMemory() }
     val cameraSessionCaptureStack = remember { mutableStateListOf<List<Uri>>() }
     val cameraPhraseUndoHistory = remember { CapturePhraseUndoHistory() }
+    // A verified gallery move/delete retires the whole capture, including its paired original.
+    // Keep the session list for results. This is not camera Undo and must not roll back progress.
+    fun onGalleryMediaChanged(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        val affected = cameraSessionCaptureStack.asSequence().flatten()
+            .filter { it.lastPathSegment?.toLongOrNull()?.let(ids::contains) == true }
+            .map(Uri::toString)
+            .toList()
+        cameraPhraseUndoHistory.invalidateUndoForExistingCaptures(affected)
+    }
     var quickResultsPhotos by remember { mutableStateOf<List<com.dudoziworkshop.dzlog.domain.model.MediaImageItem>>(emptyList()) }
     var quickResultsCaptures by remember { mutableStateOf<List<QuickResultCapture>>(emptyList()) }
 
@@ -408,7 +418,7 @@ fun AppRoot(startOnCamera: Boolean = false) {
             tableCatalogCoordinator.activate(items = next, activeTemplateId = templateId)
             tableTemplateViewModel.setCatalog(next, templateId)
             projectManagement.rememberTemplate(templateId)
-            cameraPhraseUndoHistory.clear()
+            // Keep each shot paired with its original template, even across a round trip.
             true
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -974,6 +984,7 @@ fun AppRoot(startOnCamera: Boolean = false) {
             val captureTemplateId = tableTemplateViewModel.activeTemplateId
             Box(modifier = Modifier.alpha(0f)) {
                 if (captureProjectRegistry != null) CameraScreen(
+                    observeCapturesOnly = true,
                     tableTemplateState = tableTemplateState,
                     onTemplateChange = ::updateTemplateState,
                     onPersistCapturedTemplate = { updated ->
@@ -1338,6 +1349,8 @@ fun AppRoot(startOnCamera: Boolean = false) {
             )
             AppScreen.ALBUM_FOLDER -> {
                 LogFolderScreen(
+                    onSessionMediaChanged = ::onGalleryMediaChanged,
+                    onSessionFolderChanged = cameraPhraseUndoHistory::invalidateMovedFolder,
                     relativePath = albumFolderPath,
                     selectedRootTab = if (albumFolderPath == GalleryFolderIndexPolicy.ROOT) galleryRootTab else null,
                     onRootTabChange = { galleryRootTab = it },
@@ -1461,6 +1474,7 @@ fun AppRoot(startOnCamera: Boolean = false) {
                         if (selectedIds.isEmpty()) isSelectionMode = false
                     },
                     onDeleted = { verifiedIds ->
+                        onGalleryMediaChanged(verifiedIds)
                         selectedIds = selectedIds - verifiedIds
                         if (selectedIds.isEmpty()) isSelectionMode = false
                     },
@@ -1569,18 +1583,11 @@ fun AppRoot(startOnCamera: Boolean = false) {
                         gridItems = updatedItems
                     },
                     onSessionMediaChanged = { changedIds, wereDeleted ->
+                        onGalleryMediaChanged(changedIds)
                         if (viewerEntrySource == ViewerEntrySource.QUICK_RESULTS) {
-                            // Moving is not deletion. Keep Undo state/counters intact,
-                            // but fence touched capture URIs from a later camera Undo.
                             val affectedUris = quickResultsPhotos
                                 .filter { it.id in changedIds }
                                 .map { it.uri.toString() }
-                            val affectedGroups = cameraSessionCaptureStack.filter { group ->
-                                group.any { uri -> uri.toString() in affectedUris }
-                            }
-                            cameraPhraseUndoHistory.invalidateUndoForExistingCaptures(
-                                affectedGroups.flatMap { group -> group.map(Uri::toString) }
-                            )
                             val viewedId = viewedProjectResultsId
                             appScope.launch {
                                 try {
