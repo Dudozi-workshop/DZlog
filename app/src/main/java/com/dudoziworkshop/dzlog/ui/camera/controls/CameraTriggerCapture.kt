@@ -65,6 +65,7 @@ internal fun buildCameraTriggerCapture(
         rotationCwDeg: Int
     ) -> WatermarkConfig,
 ): () -> Unit = trigger@{
+    val requestedAt = android.os.SystemClock.elapsedRealtimeNanos()
     // 오작동 방지: 캡처 불가 상태에서는 입력 피드백/촬영 로직을 모두 실행하지 않는다.
     if (undoPending || boundImageCapture == null || ui.capture.capturedUri != null || ui.capture.isCapturing || ui.capture.captureGate.get() || ui.capture.pendingSaveError || ui.capture.isRecoveringPendingCaptures || ui.capture.pendingSaveCount >= 3 || ui.capture.pendingPreviewCaptureId != null) return@trigger
     // All-unlocked rollout always permits 5+5 slots. During a later paid release
@@ -84,7 +85,8 @@ internal fun buildCameraTriggerCapture(
     // counter 미동기화(null) 상태에서는 최종 preview가 없으므로 캡처를 시작하지 않는다.
     val capturePreview = finalCapturePreview ?: return@trigger
     // 촬영 직전 한 번 더 반영해 capture 시점 flash mode 불일치를 방지한다. (TORCH 상시점등 사용 금지)
-    boundImageCapture.flashMode = ui.prefs.flashMode.toImageCaptureFlashMode()
+    val selectedFlash = ui.prefs.flashMode.toImageCaptureFlashMode()
+    if (boundImageCapture.flashMode != selectedFlash) boundImageCapture.flashMode = selectedFlash
 
 
     // 구조 정리: capture 후처리 콜백을 하나의 묶음으로 전달해 호출부 가독성을 유지한다.
@@ -141,6 +143,7 @@ internal fun buildCameraTriggerCapture(
     )
 
     handleCaptureClick(
+        requestedAt = requestedAt,
         context = context,
         gate = ui.capture.captureGate,
         imageCapture = boundImageCapture,

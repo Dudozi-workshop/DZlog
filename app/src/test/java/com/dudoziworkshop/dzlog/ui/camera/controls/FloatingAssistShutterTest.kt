@@ -55,11 +55,16 @@ class FloatingAssistShutterTest {
             check(!frame.isEmpty && !shutter.isEmpty) { "Shutter layout did not settle" }
             fun tap(x: Float, y: Float) {
                 val time = SystemClock.uptimeMillis()
+                val before = main.size to assist.size
                 for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-                    val event = MotionEvent.obtain(time, time + action * 16L, action,
+                    val event = MotionEvent.obtain(time, time + action * 160L, action,
                         x, y, 0)
                     activity.dispatchTouchEvent(event)
                     event.recycle()
+                    if (action == MotionEvent.ACTION_DOWN) {
+                        settle()
+                        assertEquals("No capture before release", before, main.size to assist.size)
+                    }
                 }
                 settle()
             }

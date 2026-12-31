@@ -13,6 +13,7 @@ import com.dudoziworkshop.dzlog.domain.model.WatermarkTableAnchor
 import com.dudoziworkshop.dzlog.domain.table.TablePatch
 import com.dudoziworkshop.dzlog.domain.watermark.WatermarkBuilder
 import com.dudoziworkshop.dzlog.feature.capture.policy.CaptureReservationScope
+import com.dudoziworkshop.dzlog.feature.capture.policy.CaptureReservationPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -47,6 +48,38 @@ class CapturePendingStoreTest {
             ),
             tablePatch = TablePatch(mapOf("cell" to (counter + 1).toString())),
         )
+    }
+
+    @Test fun earlyJpegKeepsReleaseTimeAndNumberUntilBothInputsAreReady() {
+        val store = CapturePendingStore(context)
+        val scope = CaptureReservationScope("Pictures/DZlog/Test/", "EARLY_")
+        val ticket = CaptureReservationPolicy.create(scope, 8, 1_798_600_000_000L)
+        val file = File(context.filesDir, "capture-pending-v2/${ticket.id}.camera.jpg.part")
+        file.writeBytes(byteArrayOf(1, 2, 3))
+        // Without the journal this file must be retained for review, never auto-saved.
+        assertTrue(file.name in CapturePendingStore(context).inspectRecovery().orphanFiles)
+        val job = snapshot(8)
+        val journal = store.persistShutter(ticket, job)
+        assertEquals(ticket, journal.reservation)
+        assertTrue(store.inspectRecovery().ready.isEmpty())
+        val staged = store.stageJpeg(ticket.id, file)
+        assertEquals(ticket, staged.reservation)
+        assertEquals(job.request.displayName, staged.snapshot.request.displayName)
+        assertEquals(job.request.photoQualityMode, staged.snapshot.request.photoQualityMode)
+        assertEquals(ticket, CapturePendingStore(context).inspectRecovery().ready.single().reservation)
+    }
+
+    @Test fun conflictingShutterCannotOverwriteOrAdvanceAnotherShot() {
+        val store = CapturePendingStore(context)
+        val scope = CaptureReservationScope("Pictures/DZlog/Test/", "EXACT_")
+        val ticket = CaptureReservationPolicy.create(scope, 2)
+        val original = store.persistShutter(ticket, snapshot(2))
+        val collision = CaptureReservationPolicy.create(scope, 2)
+        assertTrue(runCatching { store.persistShutter(collision, snapshot(2)) }.isFailure)
+        assertTrue(runCatching { store.persistShutter(ticket.copy(counter = 3), snapshot(3)) }.isFailure)
+        val recovered = store.inspectRecovery().needsReview.single()
+        assertEquals(original.reservation, recovered.reservation)
+        assertEquals(original.snapshot.request.displayName, recovered.snapshot.request.displayName)
     }
 
     @Test fun stepMemoryIsScopedAndSurvivesRecreation() {

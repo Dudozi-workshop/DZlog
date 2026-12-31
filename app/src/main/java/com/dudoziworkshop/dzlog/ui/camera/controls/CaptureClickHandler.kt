@@ -11,6 +11,7 @@ import com.dudoziworkshop.dzlog.data.repository.CaptureJobSnapshot
 import com.dudoziworkshop.dzlog.data.repository.DzlogRepositoryImpl
 import com.dudoziworkshop.dzlog.feature.capture.policy.CapturePendingProjection
 import com.dudoziworkshop.dzlog.feature.capture.policy.CaptureReservationScope
+import com.dudoziworkshop.dzlog.feature.capture.policy.CaptureReservationPolicy
 import com.dudoziworkshop.dzlog.domain.capturepolicy.CaptureCounterPolicy
 import com.dudoziworkshop.dzlog.domain.capturepolicy.CaptureNamingPolicy
 import com.dudoziworkshop.dzlog.domain.counter.CaptureScopedCounterStream
@@ -49,6 +50,7 @@ data class CaptureClickCallbacks(
  * - 핵심 정책: 계산은 CameraScreen의 finalCapturePreview에서 단일화하고, 클릭 시 재계산하지 않는다.
  */
 internal fun handleCaptureClick(
+    requestedAt: Long = android.os.SystemClock.elapsedRealtimeNanos(),
     context: Context,
     gate: AtomicBoolean,
     imageCapture: ImageCapture?,
@@ -159,47 +161,43 @@ internal fun handleCaptureClick(
                 relativePathKey = streamKey.relativePathKey,
                 streamPrefix = streamKey.prefix,
             )
-            val reserved = asyncService.reserve(
-                scope = reservationScope,
-                expectedNextCounter = finalCapturePreview.usedCounter,
-                snapshotForCounter = { allocated ->
-                    check(allocated == finalCapturePreview.usedCounter) {
-                        "촬영 번호 동기화가 필요합니다. 카메라를 다시 열어주세요."
-                    }
-                    CaptureJobSnapshot(
-                        request = req,
-                        tablePatch = finalCapturePreview.tablePatch,
-                        counterStream = streamKey,
-                        templateId = templateId,
-                        projectId = projectId,
-                        followPhrase = followPhraseAfterCapture,
-                    )
-                },
-            )
-            pendingProjection.add(
-                CapturePendingProjection.Shot(
-                    id = reserved.reservation.id,
-                    scope = reservationScope,
-                    counter = reserved.reservation.counter,
-                    templatePatch = finalCapturePreview.tablePatch,
-                    displayName = req.displayName,
-                    outputPaths = capturePhysicalSavePaths(req.relativePath, req.saveMode),
-                ),
-                followPhraseAfterCapture = followPhraseAfterCapture,
-            )
-            callbacks.onAsyncReservationCreated(
-                reserved.reservation.id, continuousPreviewMode,
-            )
-            callbacks.onPendingStateChange(
-                pendingProjection.pendingCount(),
-                reserved.reservation.counter + 1,
+            val reserved = CaptureReservationPolicy.create(reservationScope, finalCapturePreview.usedCounter)
+            val snapshot = CaptureJobSnapshot(
+                request = req,
+                tablePatch = finalCapturePreview.tablePatch,
+                counterStream = streamKey,
+                templateId = templateId,
+                projectId = projectId,
+                followPhrase = followPhraseAfterCapture,
             )
             asyncService.captureReserved(
+                requestedAt = requestedAt,
                 imageCapture = imageCaptureNonNull,
                 reservation = reserved,
+                snapshot = snapshot,
                 callbacks = CaptureAsyncCaptureService.CaptureCallbacks(
                     onCaptureStarted = callbacks.onCaptureStarted,
                     onImageCaptured = callbacks.onImageCaptured,
+                    onStaged = {
+                        pendingProjection.add(
+                            CapturePendingProjection.Shot(
+                                id = reserved.id,
+                                scope = reservationScope,
+                                counter = reserved.counter,
+                                templatePatch = finalCapturePreview.tablePatch,
+                                displayName = req.displayName,
+                                outputPaths = capturePhysicalSavePaths(req.relativePath, req.saveMode),
+                            ),
+                            followPhraseAfterCapture = followPhraseAfterCapture,
+                        )
+                        callbacks.onAsyncReservationCreated(
+                            reserved.id, continuousPreviewMode,
+                        )
+                        callbacks.onPendingStateChange(
+                            pendingProjection.pendingCount(),
+                            reserved.counter + 1,
+                        )
+                    },
                     onQueued = {
                         gate.set(false)
                         callbacks.onSetCapturing(false)

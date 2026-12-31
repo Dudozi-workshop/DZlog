@@ -15,7 +15,7 @@ import java.security.MessageDigest
 import java.util.UUID
 
 /**
- * Persistent foundation for capture queue V2; not wired to the live camera yet.
+ * Persistent capture queue journal. Calls may wait on durable writes and belong on IO.
  * All mutations are serialized across store instances in the app process.
  */
 internal class CapturePendingStore(context: Context) {
@@ -42,17 +42,25 @@ internal class CapturePendingStore(context: Context) {
         val completedAwaitingApply: List<PendingCapture>,
     )
 
+    fun persistShutter(expected: CaptureReservation, snapshot: CaptureJobSnapshot): PendingCapture =
+        reserveNext(expected.scope, expected.counter, { snapshot }, expected)
+
     fun reserveNext(
         scope: CaptureReservationScope,
         seed: Int,
         snapshotForCounter: (Int) -> CaptureJobSnapshot,
+        expected: CaptureReservation? = null,
     ): PendingCapture = synchronized(lock) {
         // A damaged journal blocks new reservations until reviewed: no accidental reuse.
         ensureNoInterruptedJournals()
         val existing = journalFiles().map { file -> readDocument(file) }
         val pending = existing.map { doc -> reservationFrom(doc) }
         val counter = CaptureReservationPolicy.nextCounter(scope, seed, pending)
-        val reservation = CaptureReservationPolicy.create(scope, counter)
+        // A JPEG may already be in flight. Never silently reassign its number or ID.
+        val reservation = expected?.also {
+            check(it.scope == scope && it.counter == counter) { "Stale shutter counter" }
+            check(pending.none { row -> row.id == it.id }) { "Duplicate shutter ID" }
+        } ?: CaptureReservationPolicy.create(scope, counter)
         val requested = snapshotForCounter(counter)
         val snapshot = if (requested.projectId != null) requested else requested.copy(
             day = com.dudoziworkshop.dzlog.domain.project.shutterDay(reservation.createdAtMillis),

@@ -21,7 +21,9 @@ import org.robolectric.annotation.Config
 import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], manifest = Config.NONE)
+// Compose caches its frame dispatcher across activities in the same Robolectric sandbox.
+// Run independently from the API 35 shutter and API 34 onboarding Compose tests.
+@Config(sdk = [28], manifest = Config.NONE)
 class CameraVolumeKeyEffectTest {
     @Test fun leavingTheCameraReleasesKeysAndReturningCreatesOneCollector() {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()

@@ -17,6 +17,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CapturePendingProjectionTest {
+    @Test fun releaseProtectsTemplateWithoutConsumingCountersBeforeStaging() {
+        val projection = CapturePendingProjection()
+        assertTrue(projection.bindTemplate("active"))
+        projection.beginStaging("first")
+        assertThrows(IllegalStateException::class.java) { projection.beginStaging("second") }
+        assertTrue(!projection.bindTemplate("another"))
+        assertTrue(!projection.canSaveEditedTemplate("active"))
+        assertEquals(0, projection.pendingCount())
+        projection.endStaging("stale")
+        assertTrue(!projection.bindTemplate("another"))
+        projection.endStaging("first")
+        assertTrue(projection.canSaveEditedTemplate("active"))
+        assertTrue(projection.bindTemplate("another"))
+        assertEquals(0, projection.pendingCount())
+        projection.beginStaging("next")
+        projection.add(shot("next", 1, 0))
+        projection.endStaging("next")
+        assertTrue(!projection.canSaveEditedTemplate("another"))
+        assertEquals(1, projection.pendingCount())
+    }
+
     private val counter = TableCellState(
         rowIndex = 0, colIndex = 0, kind = TableCellKind.INPUT,
         dataType = TableCellDataType.COUNTER, cellId = "counter",

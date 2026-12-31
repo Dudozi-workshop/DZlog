@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.camera.core.ImageCapture
 import com.dudoziworkshop.dzlog.data.project.CaptureRecordRoomStore
 import com.dudoziworkshop.dzlog.domain.model.LogEntry
-import com.dudoziworkshop.dzlog.feature.capture.policy.CaptureReservationScope
+import com.dudoziworkshop.dzlog.feature.capture.policy.CaptureReservation
 import com.dudoziworkshop.dzlog.feature.capture.policy.CapturePendingProjection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -57,43 +57,54 @@ internal class CaptureAsyncCaptureService(
     internal data class CaptureCallbacks(
         val onCaptureStarted: () -> Unit = {},
         val onImageCaptured: () -> Unit = {},
+        val onStaged: () -> Unit,
         val onQueued: (CapturePendingStore.PendingCapture) -> Unit,
         /** The JPEG is safe, but the bounded worker could not accept it yet. */
         val onQueuedLater: (CapturePendingStore.PendingCapture) -> Unit,
         val onFailure: (Throwable) -> Unit,
     )
 
-    fun reserve(
-        scope: CaptureReservationScope,
-        expectedNextCounter: Int,
-        snapshotForCounter: (Int) -> CaptureJobSnapshot,
-    ): CapturePendingStore.PendingCapture =
-        store.reserveNext(scope, expectedNextCounter, snapshotForCounter)
-
     fun captureReserved(
+        requestedAt: Long,
         imageCapture: ImageCapture,
-        reservation: CapturePendingStore.PendingCapture,
+        reservation: CaptureReservation,
+        snapshot: CaptureJobSnapshot,
         callbacks: CaptureCallbacks,
     ) {
-        synchronized(stagingLock) { stagingIds += reservation.reservation.id }
+        pendingProjection.beginStaging(reservation.id)
+        synchronized(stagingLock) { stagingIds += reservation.id }
+        fun releaseStaging() {
+            synchronized(stagingLock) { stagingIds -= reservation.id }
+            pendingProjection.endStaging(reservation.id)
+        }
         gateway.capture(
+            requestedAt = requestedAt,
             imageCapture = imageCapture,
-            reserved = reservation,
+            reservation = reservation,
+            snapshot = snapshot,
             callbacks = CaptureStagedCameraGateway.Callbacks(
                 onCaptureStarted = callbacks.onCaptureStarted,
                 onImageCaptured = callbacks.onImageCaptured,
-                onStagedReady = { staged ->
+                onStagedReady = stagedReady@{ staged ->
                     // Preserve staging ownership until the queue accepts or rejects
                     // this ID; a reconnecting observer must never see an unowned
                     // READY job in the hand-off window.
+                    try {
+                        callbacks.onStaged()
+                    } catch (error: Exception) {
+                        releaseStaging()
+                        callbacks.onFailure(error)
+                        signalChange()
+                        return@stagedReady
+                    }
                     val queued = queue.submit(staged.reservation.id)
-                    synchronized(stagingLock) { stagingIds -= staged.reservation.id }
+                    releaseStaging()
                     if (queued) callbacks.onQueued(staged)
                     else callbacks.onQueuedLater(staged)
                     signalChange()
                 },
                 onFailure = { error ->
-                    synchronized(stagingLock) { stagingIds -= reservation.reservation.id }
+                    releaseStaging()
                     callbacks.onFailure(error)
                     signalChange()
                 },
@@ -128,7 +139,7 @@ internal class CaptureAsyncCaptureService(
      * automatically resumed or deleted.
      */
     internal fun resumeVerifiedReadyCaptures(activeTemplateId: String): Int {
-        val report = store.inspectRecovery()
+        val report = inspectRecovery()
         val active = activeIds()
         if (report.corruptJournals.isNotEmpty() || report.orphanFiles.isNotEmpty() ||
             report.needsReview.any {
@@ -151,5 +162,12 @@ internal class CaptureAsyncCaptureService(
         return accepted
     }
 
-    fun inspectRecovery(): CapturePendingStore.RecoveryInventory = store.inspectRecovery()
+    fun inspectRecovery(): CapturePendingStore.RecoveryInventory {
+        val report = store.inspectRecovery()
+        if (report.orphanFiles.isEmpty()) return report
+        // A concurrent camera write can finish before the journal. Hide only the
+        // exact incoming file while it has a live owner. A crash clears all owners.
+        val owned = synchronized(stagingLock) { stagingIds.map { "$it.camera.jpg.part" }.toSet() }
+        return report.copy(orphanFiles = report.orphanFiles.filterNot(owned::contains))
+    }
 }

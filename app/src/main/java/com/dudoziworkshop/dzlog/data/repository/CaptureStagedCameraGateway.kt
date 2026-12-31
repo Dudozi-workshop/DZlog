@@ -5,12 +5,13 @@ import android.util.Log
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.core.content.ContextCompat
+import com.dudoziworkshop.dzlog.feature.capture.policy.CaptureReservation
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.IOException
 
 /**
  * CameraX -> persistent JPEG staging boundary.
@@ -37,35 +38,46 @@ internal class CaptureStagedCameraGateway(
     )
 
     fun capture(
+        requestedAt: Long,
         imageCapture: ImageCapture,
-        reserved: CapturePendingStore.PendingCapture,
+        reservation: CaptureReservation,
+        snapshot: CaptureJobSnapshot,
         callbacks: Callbacks,
     ) {
-        require(reserved.status == CapturePendingStore.Status.RESERVED)
-        val source = File(incomingDir, "${reserved.reservation.id}.camera.jpg.part")
-        val createFailure = runCatching {
-            if (!source.createNewFile()) {
-                throw IOException("Already exists: pending camera image")
+        val source = File(incomingDir, "${reservation.id}.camera.jpg.part")
+        // Avoid file creation, directory scans, JSON and fsync on the shutter thread.
+        // CameraX owns the UUID path. A JPEG alone can never enter the save queue.
+        val journal = applicationScope.async(Dispatchers.IO) {
+            pendingStore.persistShutter(reservation, snapshot)
+        }
+        fun fail(error: Throwable) {
+            applicationScope.launch(Dispatchers.Main) {
+                journal.join()
+                callbacks.onFailure(error)
             }
-        }.exceptionOrNull()
-        if (createFailure != null) {
-            callbacks.onFailure(createFailure)
-            return
         }
 
-        val metadata = ImageCapture.Metadata().apply {
-            isReversedHorizontal = false
-            isReversedVertical = false
-        }
-        val options = ImageCapture.OutputFileOptions.Builder(source)
-            .setMetadata(metadata)
-            .build()
         try {
+            val metadata = ImageCapture.Metadata().apply {
+                isReversedHorizontal = false
+                isReversedVertical = false
+            }
+            val options = ImageCapture.OutputFileOptions.Builder(source)
+                .setMetadata(metadata)
+                .build()
+            val submittedAt = android.os.SystemClock.elapsedRealtimeNanos()
             imageCapture.takePicture(
                 options,
                 ContextCompat.getMainExecutor(appContext),
                 object : ImageCapture.OnImageSavedCallback {
                     override fun onCaptureStarted() {
+                        val startedAt = android.os.SystemClock.elapsedRealtimeNanos()
+                        if (com.dudoziworkshop.dzlog.BuildConfig.DEBUG) {
+                            // Callback delivery includes main-thread scheduling. It is not a sensor timestamp.
+                            Log.d("DZlogShutter", "submitUs=${(submittedAt - requestedAt) / 1000} " +
+                                "callbackUs=${(startedAt - requestedAt) / 1000} " +
+                                "mode=${imageCapture.captureMode} flash=${imageCapture.flashMode}")
+                        }
                         runCatching { callbacks.onCaptureStarted() }
                             .onFailure { Log.w(TAG, "Capture-start observer failed", it) }
                     }
@@ -77,7 +89,8 @@ internal class CaptureStagedCameraGateway(
                             .onFailure { Log.w(TAG, "JPEG observer failed", it) }
                         applicationScope.launch(Dispatchers.IO) {
                             val staged = runCatching {
-                                pendingStore.stageJpeg(reserved.reservation.id, source)
+                                val durable = journal.await()
+                                pendingStore.stageJpeg(durable.reservation.id, source)
                             }
                             // The fast-path consumes CameraX's source via rename.
                             // The copy fallback still leaves an incoming source.
@@ -95,12 +108,12 @@ internal class CaptureStagedCameraGateway(
                     override fun onError(exception: ImageCaptureException) {
                         // Keep a partial image for inspection; do not discard the
                         // reserved journal or permit silent counter reuse.
-                        callbacks.onFailure(exception)
+                        fail(exception)
                     }
                 }
             )
         } catch (error: Exception) {
-            callbacks.onFailure(error)
+            fail(error)
         }
     }
 

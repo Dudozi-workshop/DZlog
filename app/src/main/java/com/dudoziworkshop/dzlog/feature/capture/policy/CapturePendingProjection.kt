@@ -27,6 +27,21 @@ internal class CapturePendingProjection {
 
     private val pending = linkedMapOf<String, Shot>()
 
+    // Hold the template while CameraX and the journal are running, without
+    // publishing a new counter or advancing a phrase on a failed exposure.
+    private var stagingId: String? = null
+
+    @Synchronized
+    fun beginStaging(id: String) {
+        check(stagingId == null) { "Camera capture already in progress" }
+        stagingId = id
+    }
+
+    @Synchronized
+    fun endStaging(id: String) {
+        if (stagingId == id) stagingId = null
+    }
+
     // Catalog state may arrive one Compose frame after durable persistence.
     // Keep committed progression until that catalog update is observed.
     private var latestCommittedTemplate: TableTemplateState? = null
@@ -57,7 +72,7 @@ internal class CapturePendingProjection {
     @Synchronized
     fun bindTemplate(id: String?, projectId: String? = null): Boolean {
         if (boundTemplateId == id && boundProjectId == projectId) return true
-        if (pending.isNotEmpty()) return false
+        if (stagingId != null || pending.isNotEmpty()) return false
         latestCommittedTemplate = null
         boundTemplateId = id
         boundProjectId = projectId
@@ -86,7 +101,7 @@ internal class CapturePendingProjection {
      */
     @Synchronized
     fun canSaveEditedTemplate(templateId: String): Boolean =
-        pending.isEmpty() || (boundTemplateId != null && boundTemplateId != templateId)
+        (stagingId == null && pending.isEmpty()) || (boundTemplateId != null && boundTemplateId != templateId)
 
     /**
      * Called only after a successful external table-editor save.
@@ -95,7 +110,7 @@ internal class CapturePendingProjection {
      */
     @Synchronized
     fun invalidateCommittedAfterExternalEdit(templateId: String): Boolean {
-        if (boundTemplateId != templateId || pending.isNotEmpty()) return false
+        if (boundTemplateId != templateId || stagingId != null || pending.isNotEmpty()) return false
         latestCommittedTemplate = null
         followsPhraseCounter = false
         return true

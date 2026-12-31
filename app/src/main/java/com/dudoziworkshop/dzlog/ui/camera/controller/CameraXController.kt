@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit
  * - UI에서 직접 다루기 번거로운 CameraX 바인딩/포커스 유틸을 한 파일로 모음
  * - 리팩터링 중 동작 불변을 위해 기존 구현을 기계적으로 이동함
  */
+@androidx.annotation.OptIn(androidx.camera.core.ExperimentalZeroShutterLag::class)
 internal fun bindCamera(
     context: Context,
     lifecycleOwner: LifecycleOwner,
@@ -40,30 +41,42 @@ internal fun bindCamera(
         val cameraProvider = cameraProviderFuture.get()
         val rotation = previewView.display?.rotation ?: Surface.ROTATION_0
 
-        val previewBuilder = Preview.Builder()
-            .setTargetRotation(rotation)
-            .setTargetAspectRatio(AspectRatio.RATIO_4_3)
-        val preview = previewBuilder.build()
-            .apply { surfaceProvider = previewView.surfaceProvider }
+        val selector = CameraSelector.DEFAULT_BACK_CAMERA
+        val normal = photoQualityMode.toCaptureMode()
+        val zsl = normal == ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY && runCatching {
+            selector.filter(cameraProvider.availableCameraInfos).firstOrNull()?.isZslSupported == true
+        }.getOrDefault(false)
 
-        val imageCaptureBuilder = ImageCapture.Builder()
-            .setCaptureMode(photoQualityMode.toCaptureMode())
-            .setTargetRotation(rotation)
-            .setTargetAspectRatio(AspectRatio.RATIO_4_3)
-        val imageCapture = imageCaptureBuilder.build()
-
-        try {
+        fun bind(mode: Int): Pair<ImageCapture, Camera> {
+            val preview = Preview.Builder()
+                .setTargetRotation(rotation)
+                .setTargetAspectRatio(AspectRatio.RATIO_4_3)
+                .build().apply { surfaceProvider = previewView.surfaceProvider }
+            val capture = ImageCapture.Builder()
+                .setCaptureMode(mode)
+                .setTargetRotation(rotation)
+                .setTargetAspectRatio(AspectRatio.RATIO_4_3)
+                .build()
             cameraProvider.unbindAll()
-            val camera = cameraProvider.bindToLifecycle(
-                lifecycleOwner,
-                CameraSelector.DEFAULT_BACK_CAMERA,
-                preview,
-                imageCapture
-            )
-            onBound(imageCapture, camera)
-        } catch (_: Exception) {
-            onBound(null, null)
+            return capture to cameraProvider.bindToLifecycle(lifecycleOwner, selector, preview, capture)
         }
+
+        // CameraX suspends ZSL for flash AUTO/ON and resumes it on OFF. Retry only
+        // binding, never a shutter request (which could have exposed a photo).
+        val bound = try {
+            if (zsl) {
+                try {
+                    bind(ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG)
+                } catch (unsupported: Exception) {
+                    android.util.Log.w("DZlogCamera", "Falling back to standard capture", unsupported)
+                    bind(normal)
+                }
+            } else bind(normal)
+        } catch (error: Exception) {
+            android.util.Log.e("DZlogCamera", "Unable to bind camera", error)
+            null
+        }
+        onBound(bound?.first, bound?.second)
     }, ContextCompat.getMainExecutor(context))
 }
 

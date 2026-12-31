@@ -485,11 +485,11 @@ fun CameraPreview(
     val captureFeedback = remember(context) { CaptureFeedback(context) }
     DisposableEffect(captureFeedback) { onDispose { captureFeedback.release() } }
 
-    BackHandler(enabled = (ui.capture.pendingSaveCount > 0 && !ui.capture.pendingSaveError) ||
+    BackHandler(enabled = ui.capture.isCapturing || (ui.capture.pendingSaveCount > 0 && !ui.capture.pendingSaveError) ||
         ui.capture.capturedUri != null || ui.showWizard || ui.isTableResizePanelOpen || ui.showToolMenu ||
         ui.isToolPanelExpanded || ui.isZoomChipExpanded || ui.selectedTool != null || ui.isTableSelected) {
         when {
-            ui.capture.pendingSaveCount > 0 && !ui.capture.pendingSaveError ->
+            ui.capture.isCapturing || (ui.capture.pendingSaveCount > 0 && !ui.capture.pendingSaveError) ->
                 Toast.makeText(context, "사진 저장 완료 후 이동할 수 있습니다.", Toast.LENGTH_SHORT).show()
             ui.capture.capturedUri != null -> ui.capture.capturedUri = null
             ui.showWizard -> ui.showWizard = false
