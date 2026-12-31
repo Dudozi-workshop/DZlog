@@ -74,7 +74,7 @@ internal class CaptureStagedCameraGateway(
                         val startedAt = android.os.SystemClock.elapsedRealtimeNanos()
                         if (com.dudoziworkshop.dzlog.BuildConfig.DEBUG) {
                             // Callback delivery includes main-thread scheduling. It is not a sensor timestamp.
-                            Log.d("DZlogShutter", "submitUs=${(submittedAt - requestedAt) / 1000} " +
+                            Log.d("DZlogShutter", "requestedNs=$requestedAt submitUs=${(submittedAt - requestedAt) / 1000} " +
                                 "callbackUs=${(startedAt - requestedAt) / 1000} " +
                                 "mode=${imageCapture.captureMode} flash=${imageCapture.flashMode}")
                         }

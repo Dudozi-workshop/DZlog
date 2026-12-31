@@ -1,7 +1,14 @@
 package com.dudoziworkshop.dzlog.ui.camera.controller
 
 import android.content.Context
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureRequest
+import android.os.Build
 import android.view.Surface
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.lifecycle.Lifecycle
 import androidx.camera.core.AspectRatio
 import androidx.camera.core.Camera
@@ -22,7 +29,7 @@ import java.util.concurrent.TimeUnit
  * - UI에서 직접 다루기 번거로운 CameraX 바인딩/포커스 유틸을 한 파일로 모음
  * - 리팩터링 중 동작 불변을 위해 기존 구현을 기계적으로 이동함
  */
-@androidx.annotation.OptIn(androidx.camera.core.ExperimentalZeroShutterLag::class)
+@androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
 internal fun bindCamera(
     context: Context,
     lifecycleOwner: LifecycleOwner,
@@ -42,42 +49,59 @@ internal fun bindCamera(
         val rotation = previewView.display?.rotation ?: Surface.ROTATION_0
 
         val selector = CameraSelector.DEFAULT_BACK_CAMERA
-        val normal = photoQualityMode.toCaptureMode()
-        val zsl = normal == ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY && runCatching {
-            selector.filter(cameraProvider.availableCameraInfos).firstOrNull()?.isZslSupported == true
+        // Query only at bind time. Some devices do not expose a ZSL switch.
+        val characteristics = runCatching {
+            val info = selector.filter(cameraProvider.availableCameraInfos).first()
+            val id = Camera2CameraInfo.from(info).cameraId
+            context.getSystemService(CameraManager::class.java)?.getCameraCharacteristics(id)
+        }.getOrNull()
+        val disableDeviceZsl = Build.VERSION.SDK_INT >= 26 && runCatching {
+            characteristics?.availableCaptureRequestKeys?.contains(CaptureRequest.CONTROL_ENABLE_ZSL) == true
         }.getOrDefault(false)
+        val realtime = characteristics?.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE) ==
+            CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
 
-        fun bind(mode: Int): Pair<ImageCapture, Camera> {
+        val bound = try {
             val preview = Preview.Builder()
                 .setTargetRotation(rotation)
                 .setTargetAspectRatio(AspectRatio.RATIO_4_3)
                 .build().apply { surfaceProvider = previewView.surfaceProvider }
-            val capture = ImageCapture.Builder()
-                .setCaptureMode(mode)
-                .setTargetRotation(rotation)
-                .setTargetAspectRatio(AspectRatio.RATIO_4_3)
-                .build()
+            val capture = buildStillCapture(photoQualityMode, rotation, disableDeviceZsl, realtime)
             cameraProvider.unbindAll()
-            return capture to cameraProvider.bindToLifecycle(lifecycleOwner, selector, preview, capture)
-        }
-
-        // CameraX suspends ZSL for flash AUTO/ON and resumes it on OFF. Retry only
-        // binding, never a shutter request (which could have exposed a photo).
-        val bound = try {
-            if (zsl) {
-                try {
-                    bind(ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG)
-                } catch (unsupported: Exception) {
-                    android.util.Log.w("DZlogCamera", "Falling back to standard capture", unsupported)
-                    bind(normal)
-                }
-            } else bind(normal)
+            capture to cameraProvider.bindToLifecycle(lifecycleOwner, selector, preview, capture)
         } catch (error: Exception) {
             android.util.Log.e("DZlogCamera", "Unable to bind camera", error)
             null
         }
         onBound(bound?.first, bound?.second)
     }, ContextCompat.getMainExecutor(context))
+}
+
+/**
+ * Use the running preview's AF/AE instead of adding a quality-mode 3A wait on
+ * release. Never pull a cached CameraX frame from the preceding labelled subject.
+ * Do not change manual focus, exposure lock, flash or the selected resolution.
+ */
+@androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
+internal fun buildStillCapture(
+    quality: PhotoQualityMode,
+    rotation: Int,
+    disableDeviceZsl: Boolean,
+    realtime: Boolean,
+): ImageCapture {
+    val builder = ImageCapture.Builder()
+        .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+        .setJpegQuality(quality.sourceJpegQuality)
+        .setTargetRotation(rotation)
+        .setTargetAspectRatio(AspectRatio.RATIO_4_3)
+    val interop = Camera2Interop.Extender(builder)
+    if (Build.VERSION.SDK_INT >= 26 && disableDeviceZsl) {
+        interop.setCaptureRequestOption(CaptureRequest.CONTROL_ENABLE_ZSL, false)
+    }
+    if (com.dudoziworkshop.dzlog.BuildConfig.DEBUG) {
+        interop.setSessionCaptureCallback(StillTimingCallback(realtime))
+    }
+    return builder.build()
 }
 
 internal fun startTapToFocus(
